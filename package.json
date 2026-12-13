@@ -6,7 +6,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "node dashboard/start.cjs"
+    "start": "node dashboard/start.cjs",
+    "light": "uv run --script dashboard/light-usb.py"
   },
   "dependencies": {
     "@flowfuse/node-red-dashboard": "1.39.0",
