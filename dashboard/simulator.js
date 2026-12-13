@@ -3,7 +3,7 @@ const makeReading = (step, time) => ({
   time,
   temperature: Number((26.4 + Math.sin(step / 3) * 1.4).toFixed(1)),
   humidity: Math.round(63 + Math.cos(step / 4) * 6),
-  light: Math.round(72 + Math.sin(step / 5) * 12),
+  light: null,
   distance: Math.round(48 + Math.cos(step / 3) * 15)
 });
 let state = flow.get('preview');
@@ -18,7 +18,8 @@ if (!state) {
   };
 }
 
-const action = msg.topic === 'tick' ? 'tick' : msg.payload?.action;
+const action = msg.topic === 'light' && Number.isInteger(msg.payload) ? 'light' :
+  msg.topic === 'tick' ? 'tick' : msg.payload?.action;
 const payload = msg.payload || {};
 const names = { guest: 'Khách', viewer: 'Chỉ xem', operator: 'Điều khiển' };
 const asMessage = () => ({ topic: 'preview', payload: state });
@@ -64,9 +65,24 @@ function control(device, change) {
   }, timeOut ? 2200 : 550);
 }
 
-if (action === 'tick') {
+if (action === 'light') {
+  if (!Number.isInteger(msg.payload) || msg.payload < 0 || msg.payload > 4095) return null;
+  const bright = Number(env.get('LIGHT_BRIGHT_ADC') || '0');
+  const dark = Number(env.get('LIGHT_DARK_ADC') || '4095');
+  if (bright === dark || ![bright, dark].every(n => Number.isInteger(n) && n >= 0 && n <= 4095)) {
+    node.error('Invalid light calibration endpoints');
+    return null;
+  }
+  const percent = Math.round(100 * (msg.payload - dark) / (bright - dark));
+  state.light = { raw: msg.payload, time: at };
+  state.readings = { ...state.readings, light: Math.min(100, Math.max(0, percent)) };
+} else if (action === 'tick') {
+  if (state.light && at - state.light.time > 3000) {
+    state.light = null;
+    state.readings = { ...state.readings, light: null };
+  }
   if (state.online) {
-    state.readings = makeReading(state.step++, at);
+    state.readings = { ...makeReading(state.step++, at), light: state.light ? state.readings.light : null };
     state.history.push(state.readings);
     state.history.splice(60);
     emailCheck();
@@ -79,7 +95,7 @@ if (action === 'tick') {
   const q = question.toLocaleLowerCase('vi');
   if (question) {
     const { temperature, humidity, light, distance } = state.readings;
-    const readings = 'Nhiệt độ ' + temperature + ' °C, độ ẩm ' + humidity + '%, ánh sáng ' + light + '% và khoảng cách ' + distance + ' cm.';
+    const readings = 'Nhiệt độ ' + temperature + ' °C, độ ẩm ' + humidity + '%, ánh sáng ' + (light == null ? 'chưa có dữ liệu' : light + '%') + ' và khoảng cách ' + distance + ' cm.';
     const result = /cửa|đèn|thiết bị|servo/.test(q) ?
       'Cửa sổ ' + (state.window.open ? 'đang mở' : 'đang đóng') + ', LED ' + (state.led.on ? 'đang bật' : 'đang tắt') + '.' : readings;
     state.answer = { question, response: (state.online ? '' : 'ESP32 ngoại tuyến. Số đo có thể đã cũ. ') + result };

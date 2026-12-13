@@ -67,10 +67,18 @@ module.exports = function buildFlows() {
     );
   }
   nodes.push(
+    { id: 'light_usb', type: 'http in', z: 'tri', name: 'ESP32 · GPIO34', method: 'post',
+      url: '/sensing/light', upload: false, x: 135, y: 320, wires: [['light_validate']] },
+    { id: 'light_validate', type: 'function', z: 'tri', name: 'Validate ADC', outputs: 2,
+      func: read('light-input.js'), x: 350, y: 320, wires: [['light_out'], ['light_response']] },
+    { id: 'light_response', type: 'http response', z: 'tri', name: 'USB ACK',
+      x: 565, y: 375, wires: [] },
+    { id: 'light_out', type: 'link out', z: 'tri', name: 'Light ADC', mode: 'link',
+      links: ['sim_in'], x: 560, y: 300, wires: [] },
     { id: 'tick', type: 'inject', z: 'shared', name: 'Cập nhật mỗi 5 giây', props: [{ p: 'topic', vt: 'str' }],
       repeat: '5', once: true, onceDelay: '0.5', topic: 'tick', x: 150, y: 255, wires: [['sim']] },
     { id: 'sim_in', type: 'link in', z: 'shared', name: 'Nhận thao tác từ các trang',
-      links: owners.map(([id]) => 'actions_' + id), x: 205, y: 305, wires: [['sim']] },
+      links: ['light_out', ...owners.map(([id]) => 'actions_' + id)], x: 205, y: 305, wires: [['sim']] },
     { id: 'sim', type: 'function', z: 'shared', name: 'Thiết bị và dịch vụ giả lập',
       func: read('simulator.js'), outputs: 1, initialize: '', finalize: '',
       x: 440, y: 270, wires: [['sim_out']] },
