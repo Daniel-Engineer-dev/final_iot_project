@@ -6,7 +6,7 @@
     <div v-else-if="s.role === 'guest'" class="card"><p>Hãy chọn tài khoản xem trước để tiếp tục.</p><div><a class="action" href="/dashboard/tai-khoan">Mở tài khoản</a></div></div>
     <div v-else>
       <section class="grid">
-        <article class="card"><h2>Ánh sáng tương đối</h2><div class="metric-value">{{ s.readings.light }} <small>%</small></div><p>Quang trở LM393</p></article>
+        <article class="card"><h2>Ánh sáng tương đối</h2><div class="metric-value">{{ s.readings.light ?? '—' }} <small>%</small></div><p v-if="s.light">LM393 · GPIO34 · ADC {{ s.light.raw }} / 4095 · {{ clock(s.light.time) }}</p><p v-else>Chờ tín hiệu USB</p></article>
         <article class="card"><h2>Khoảng cách vật cản</h2><div class="metric-value">{{ s.readings.distance }} <small>cm</small></div><p>HC-SR04 ở lối vào</p></article>
       </section>
       <section class="grid">

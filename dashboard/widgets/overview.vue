@@ -1,7 +1,7 @@
 <template>
   <main class="sc">
     <header class="hero">
-      <span class="label">Nhóm 07 · Dữ liệu giả lập</span>
+      <span class="label">Nhóm 07 · Ánh sáng USB · Các thiết bị khác giả lập</span>
       <h1>Phòng học thông minh</h1>
       <p>Xem số đo trong phòng, điều khiển đèn và cửa sổ, theo dõi sự kiện ngoài giờ.</p>
     </header>
@@ -9,12 +9,12 @@
     <section v-else-if="s.role === 'guest'" class="card"><h2>Phiên đã đăng xuất</h2><p>Chọn tài khoản xem trước để mở bảng điều khiển.</p><div><a class="action" href="/dashboard/tai-khoan">Mở tài khoản</a></div></section>
     <div v-else>
       <div class="row" style="margin:0 0 13px">
-        <span class="tag" :class="{off: !s.online}"><i class="dot"></i> ESP32 {{ s.online ? 'trực tuyến' : 'ngoại tuyến' }}</span>
+        <span class="tag" :class="{off: !s.online}"><i class="dot"></i> ESP32 giả lập {{ s.online ? 'trực tuyến' : 'ngoại tuyến' }}</span>
         <span class="muted">Số đo lúc {{ clock(s.readings.time) }}</span>
       </div>
       <section class="grid metrics" aria-label="Số đo cảm biến">
         <article class="card" v-for="metric in metrics" :key="metric.key">
-          <h2>{{ metric.name }}</h2><div class="metric-value">{{ s.readings[metric.key] }} <small>{{ metric.unit }}</small></div>
+          <h2>{{ metric.name }}</h2><div class="metric-value">{{ s.readings[metric.key] ?? '—' }} <small>{{ metric.unit }}</small></div>
           <p>{{ metric.sensor }}</p>
         </article>
       </section>
@@ -45,7 +45,7 @@ export default {
       return [
         {key:'temperature',name:'Nhiệt độ',unit:'°C',sensor:'DHT22'},
         {key:'humidity',name:'Độ ẩm',unit:'%',sensor:'DHT22'},
-        {key:'light',name:'Ánh sáng',unit:'%',sensor:'Quang trở · mức tương đối'},
+        {key:'light',name:'Ánh sáng',unit:'%',sensor:this.s.light ? 'USB · ADC ' + this.s.light.raw + ' · ' + this.clock(this.s.light.time) : 'Chờ tín hiệu USB'},
         {key:'distance',name:'Khoảng cách',unit:'cm',sensor:'HC-SR04 · vật cản trước lối vào'}
       ]
     }
