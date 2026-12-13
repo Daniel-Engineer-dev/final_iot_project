@@ -3,7 +3,6 @@
     <header class="hero"><span class="label">Trí Đức · CB2, NC4, NC6</span><h1>Điều khiển thiết bị</h1>
       <p>Thử LED RGB, cửa sổ SG90 và nhật ký thông báo trên điện thoại.</p></header>
     <div v-if="!s.led" class="card">Đang nhận dữ liệu…</div>
-    <div v-else-if="s.role === 'guest'" class="card"><p>Hãy chọn tài khoản xem trước để tiếp tục.</p><div><a class="action" href="/dashboard/tai-khoan">Mở tài khoản</a></div></div>
     <div v-else>
       <p v-if="!canEdit" class="notice wide">Bạn đang dùng tài khoản chỉ xem.</p>
       <section class="grid">
@@ -47,10 +46,20 @@
 </template>
 <script>
 export default {
+  mixins: [{
+    data() { return { accountRole: null } },
+    async mounted() {
+      try {
+        const response = await fetch('/api/auth/session');
+        if (response.status === 401) return location.replace('/login');
+        if (response.ok) this.accountRole = (await response.json()).user.role;
+      } catch { this.accountRole = null }
+    }
+  }],
   data() { return {color:'#23c6a6',brightness:60,channel:'phong-hoc-07', seeded:false} },
   computed: {
     s() { return this.msg?.payload || {} },
-    canEdit() { return this.s.role === 'operator' },
+    canEdit() { return this.accountRole === 'operator' },
     notifications() { return this.s.events?.filter(e=>e.kind==='ntfy').slice(0,5) || [] }
   },
   watch: {

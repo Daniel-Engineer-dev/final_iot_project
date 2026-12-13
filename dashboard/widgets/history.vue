@@ -3,7 +3,6 @@
     <header class="hero"><span class="label">Quốc Việt · CB1, NC1–NC3</span><h1>Lịch sử và cảnh báo</h1>
       <p>Xem xu hướng số đo DHT22 và thử cảnh báo nhiệt độ qua email.</p></header>
     <div v-if="!s.history" class="card">Đang nhận dữ liệu…</div>
-    <div v-else-if="s.role === 'guest'" class="card"><p>Hãy chọn tài khoản xem trước để tiếp tục.</p><div><a class="action" href="/dashboard/tai-khoan">Mở tài khoản</a></div></div>
     <div v-else>
       <section class="card wide">
         <div class="split"><h2>{{ title }}</h2><label>Số mẫu <select v-model.number="limit"><option :value="12">12 mẫu gần nhất</option><option :value="24">24 mẫu gần nhất</option><option :value="60">Toàn bộ mẫu</option></select></label></div>
@@ -35,10 +34,20 @@
 </template>
 <script>
 export default {
+  mixins: [{
+    data() { return { accountRole: null } },
+    async mounted() {
+      try {
+        const response = await fetch('/api/auth/session');
+        if (response.status === 401) return location.replace('/login');
+        if (response.ok) this.accountRole = (await response.json()).user.role;
+      } catch { this.accountRole = null }
+    }
+  }],
   data() { return {metric:'temperature',limit:24,address:'demo@example.com',threshold:30,seeded:false} },
   computed: {
     s() { return this.msg?.payload || {} },
-    canEdit() { return this.s.role === 'operator' },
+    canEdit() { return this.accountRole === 'operator' },
     samples() { return this.s.history?.slice(-this.limit) || [] },
     emails() { return this.s.events?.filter(e=>e.kind==='Email').slice(0,6) || [] },
     title() { return this.metric === 'temperature' ? 'Nhiệt độ' : 'Độ ẩm' },

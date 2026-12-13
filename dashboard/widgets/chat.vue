@@ -3,7 +3,6 @@
     <header class="hero"><span class="label">Xuân Trí · NC9</span><h1>Trợ lý phòng học</h1>
       <p>Hỏi về số đo hoặc tình trạng thiết bị. Bản xem trước trả lời từ trạng thái mô phỏng.</p></header>
     <div v-if="!s.readings" class="card">Đang nhận dữ liệu…</div>
-    <div v-else-if="s.role === 'guest'" class="card"><p>Hãy chọn tài khoản xem trước để tiếp tục.</p><div><a class="action" href="/dashboard/tai-khoan">Mở tài khoản</a></div></div>
     <section v-else class="card">
       <h2>Hỏi về phòng học</h2>
       <div class="row"><button class="alt" @click="ask('Nhiệt độ trong phòng hiện tại?')">Nhiệt độ hiện tại</button>

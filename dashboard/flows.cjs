@@ -14,7 +14,7 @@ module.exports = function buildFlows() {
 
   nodes.push(
     { id: 'dashboard', type: 'ui-base', name: 'Phòng học thông minh', path: '/dashboard',
-      includeClientData: true, acceptsClientConfig: [], showPathInSidebar: false,
+      includeClientData: true, acceptsClientConfig: ['ui-template'], showPathInSidebar: false,
       showPageTitle: true, navigationStyle: 'fixed', titleBarStyle: 'fixed', showReconnectNotification: true,
       notificationDisplayTime: 2, showDisconnectNotification: true },
     { id: 'theme', type: 'ui-theme', name: 'Phòng học', colors: { surface: '#ffffff', primary: '#007e75',
@@ -46,7 +46,7 @@ module.exports = function buildFlows() {
         showTitle: false, className: '', visible: 'true', disabled: 'false', groupType: 'default' },
       { id: widget, type: 'ui-template', z: owner, group, page: '', ui: '', name,
         order: 1, width: '12', height: '0', format: read('widgets/' + id + '.vue'), storeOutMessages: false,
-        fwdInMessages: false, resendOnRefresh: true, templateScope: 'local', className: '',
+        fwdInMessages: false, passthru: false, resendOnRefresh: true, templateScope: 'local', className: '',
         x: 425, y, wires: [['actions_' + owner]] }
     );
     widgetIds.push(widget);
@@ -67,15 +67,45 @@ module.exports = function buildFlows() {
     );
   }
   nodes.push(
+    // Keep this ID stable: Node-RED associates locally stored credentials with it.
+    { id: 'ba1ac169b8e49935', type: 'mongodb4-client', name: 'Atlas - smart_classroom',
+      protocol: 'mongodb+srv', hostname: 'cluster0.dcx1id2.mongodb.net', port: '',
+      dbName: 'smart_classroom', appName: '', authSource: 'admin', authMechanism: 'DEFAULT',
+      tls: false, tlsCAFile: '', tlsCertificateKeyFile: '', tlsInsecure: false,
+      connectTimeoutMS: '30000', socketTimeoutMS: '0', minPoolSize: '0', maxPoolSize: '100',
+      maxIdleTimeMS: '0', uri: '', advanced: '{}', uriTabActive: 'tab-uri-simple' },
+    { id: '742864d919d70d84', type: 'inject', z: 'duc', name: 'Kiểm tra đọc MongoDB',
+      props: [{ p: 'payload' }, { p: 'topic', vt: 'str' }], repeat: '', crontab: '', once: false,
+      onceDelay: 0.1, topic: '', payload: '[{},{"projection":{"_id":0,"username":1,"role":1,"enabled":1},"limit":2}]', payloadType: 'json', x: 120, y: 340,
+      wires: [['d149c2d05d2132fb']] },
+    { id: 'd149c2d05d2132fb', type: 'mongodb4', z: 'duc', clientNode: 'ba1ac169b8e49935',
+      mode: 'collection', collection: 'users', operation: 'find', output: 'toArray', maxTimeMS: '0',
+      handleDocId: false, name: 'Đọc users - kiểm tra MongoDB', x: 450, y: 360,
+      wires: [['c8d1bd6f3ccd4a5e']] },
+    { id: 'c8d1bd6f3ccd4a5e', type: 'debug', z: 'duc', name: 'Kết quả đọc MongoDB',
+      active: false, tosidebar: true, console: false, tostatus: false, complete: 'payload',
+      statusVal: '', statusType: 'auto', x: 720, y: 360, wires: [] },
     { id: 'tick', type: 'inject', z: 'shared', name: 'Cập nhật mỗi 5 giây', props: [{ p: 'topic', vt: 'str' }],
       repeat: '5', once: true, onceDelay: '0.5', topic: 'tick', x: 150, y: 255, wires: [['sim']] },
     { id: 'sim_in', type: 'link in', z: 'shared', name: 'Nhận thao tác từ các trang',
-      links: owners.map(([id]) => 'actions_' + id), x: 205, y: 305, wires: [['sim']] },
+      links: owners.map(([id]) => 'actions_' + id), x: 205, y: 305, wires: [['nc5_command']] },
+    { id: 'nc5_command', type: 'function', z: 'shared', name: 'NC5 · Kiểm tra quyền phiên',
+      func: [
+        '// Tra quyền theo phiên gắn với kết nối của trình duyệt.',
+        "const role = global.get('nc5').roleForSocket(msg._client?.socketId);",
+        "const action = msg.payload?.action;",
+        "if (role !== 'operator' && !(role === 'viewer' && action === 'chat')) return null;",
+        '',
+        '// Chuyển riêng nội dung lệnh cho bộ giả lập.',
+        'return { payload: msg.payload };'
+      ].join('\n'),
+      outputs: 1, x: 420, y: 350, wires: [['sim']] },
     { id: 'sim', type: 'function', z: 'shared', name: 'Thiết bị và dịch vụ giả lập',
       func: read('simulator.js'), outputs: 1, initialize: '', finalize: '',
       x: 440, y: 270, wires: [['sim_out']] },
     { id: 'sim_out', type: 'link out', z: 'shared', name: 'Cập nhật các trang', mode: 'link',
       links: owners.map(([id]) => 'updates_' + id), x: 655, y: 270, wires: [] }
   );
+  nodes.push(...require('./nc5-flow.cjs')());
   return nodes;
 };

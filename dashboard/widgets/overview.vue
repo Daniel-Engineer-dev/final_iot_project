@@ -6,7 +6,6 @@
       <p>Xem số đo trong phòng, điều khiển đèn và cửa sổ, theo dõi sự kiện ngoài giờ.</p>
     </header>
     <section v-if="!s.readings" class="card" aria-live="polite">Đang nhận dữ liệu…</section>
-    <section v-else-if="s.role === 'guest'" class="card"><h2>Phiên đã đăng xuất</h2><p>Chọn tài khoản xem trước để mở bảng điều khiển.</p><div><a class="action" href="/dashboard/tai-khoan">Mở tài khoản</a></div></section>
     <div v-else>
       <div class="row" style="margin:0 0 13px">
         <span class="tag" :class="{off: !s.online}"><i class="dot"></i> ESP32 {{ s.online ? 'trực tuyến' : 'ngoại tuyến' }}</span>

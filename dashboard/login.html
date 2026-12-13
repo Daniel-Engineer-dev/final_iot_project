@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đăng nhập · Phòng học thông minh</title>
+<style>
+body{font:16px system-ui;background:#eef4f4;color:#132d2b;display:grid;min-height:100dvh;place-items:center;margin:0}
+main{background:white;border-radius:16px;padding:32px;width:min(370px,80vw)}
+label,input,button{display:block}input,button{box-sizing:border-box;width:100%;font:inherit;padding:10px;margin:6px 0 16px;border:1px solid #6a8380;border-radius:8px}
+button{background:#007e75;color:white;cursor:pointer}p{color:#873728}
+</style>
+<main>
+<h1>Đăng nhập</h1>
+<form>
+<label>Tên đăng nhập <input name="username" autocomplete="username" maxlength="64" required></label>
+<label>Mật khẩu <input name="password" type="password" autocomplete="current-password" maxlength="1024" required></label>
+<button>Đăng nhập</button>
+<p role="status"></p>
+</form>
+</main>
+<script>
+const form = document.querySelector('form');
+const status = form.querySelector('p');
+const button = form.querySelector('button');
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  button.disabled = true;
+  status.textContent = '';
+  try {
+    const response = await fetch('/api/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.fromEntries(new FormData(form)))
+    });
+    if (response.ok) return location.replace('/dashboard/tai-khoan');
+    status.textContent = (await response.json()).error;
+  } catch {
+    status.textContent = 'Máy chủ chưa phản hồi. Hãy thử lại.';
+  } finally {
+    form.elements.password.value = '';
+    button.disabled = false;
+  }
+});
+</script>
+</html>

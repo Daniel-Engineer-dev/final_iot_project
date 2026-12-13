@@ -3,7 +3,6 @@
     <header class="hero"><span class="label">Xuân Trí · CB3, NC7, NC8</span><h1>Giám sát ngoài giờ</h1>
       <p>Đọc mức sáng, khoảng cách và thử luồng PIR kích hoạt còi.</p></header>
     <div v-if="!s.readings" class="card">Đang nhận dữ liệu…</div>
-    <div v-else-if="s.role === 'guest'" class="card"><p>Hãy chọn tài khoản xem trước để tiếp tục.</p><div><a class="action" href="/dashboard/tai-khoan">Mở tài khoản</a></div></div>
     <div v-else>
       <section class="grid">
         <article class="card"><h2>Ánh sáng tương đối</h2><div class="metric-value">{{ s.readings.light }} <small>%</small></div><p>Quang trở LM393</p></article>
@@ -31,9 +30,19 @@
 </template>
 <script>
 export default {
+  mixins: [{
+    data() { return { accountRole: null } },
+    async mounted() {
+      try {
+        const response = await fetch('/api/auth/session');
+        if (response.status === 401) return location.replace('/login');
+        if (response.ok) this.accountRole = (await response.json()).user.role;
+      } catch { this.accountRole = null }
+    }
+  }],
   computed:{
     s() { return this.msg?.payload || {} },
-    canEdit() { return this.s.role === 'operator' },
+    canEdit() { return this.accountRole === 'operator' },
     events() { return this.s.events?.filter(e=>e.kind==='PIR'||e.kind==='Thiết bị').slice(0,8) || [] }
   },
   methods:{

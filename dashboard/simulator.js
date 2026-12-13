@@ -14,13 +14,12 @@ if (!state) {
     led: { on: false, color: '#23c6a6', brightness: 60 }, window: { open: false },
     pending: {}, sequence: 0, timeoutNext: false, messages: {}, armed: false,
     motion: false, buzzer: false, threshold: 30, wasHot: false, emailAddress: '',
-    ntfyTopic: '', events: [], role: 'operator'
+    ntfyTopic: '', events: []
   };
 }
 
 const action = msg.topic === 'tick' ? 'tick' : msg.payload?.action;
 const payload = msg.payload || {};
-const names = { guest: 'Khách', viewer: 'Chỉ xem', operator: 'Điều khiển' };
 const asMessage = () => ({ topic: 'preview', payload: state });
 const save = () => flow.set('preview', state);
 const report = (area, text) => { state.messages[area] = text; };
@@ -50,8 +49,6 @@ function control(device, change) {
     delete state.pending[device];
     if (timeOut || !state.online) {
       report(device, commandId + ' · Hết thời gian chờ');
-    } else if (state.role !== 'operator') {
-      report(device, commandId + ' · Phiên xem trước đã đổi quyền');
     } else {
       Object.assign(state[device], change);
       report(device, commandId + ' · ESP32 giả lập đã áp dụng');
@@ -71,10 +68,7 @@ if (action === 'tick') {
     state.history.splice(60);
     emailCheck();
   }
-} else if (action === 'role' && Object.hasOwn(names, payload.role)) {
-  state.role = payload.role;
-  report('account', 'Vai trò xem trước: ' + names[state.role]);
-} else if (action === 'chat' && state.role !== 'guest') {
+} else if (action === 'chat') {
   const question = String(payload.question ?? '').trim().slice(0, 240);
   const q = question.toLocaleLowerCase('vi');
   if (question) {
@@ -84,7 +78,7 @@ if (action === 'tick') {
       'Cửa sổ ' + (state.window.open ? 'đang mở' : 'đang đóng') + ', LED ' + (state.led.on ? 'đang bật' : 'đang tắt') + '.' : readings;
     state.answer = { question, response: (state.online ? '' : 'ESP32 ngoại tuyến. Số đo có thể đã cũ. ') + result };
   }
-} else if (state.role === 'operator') {
+} else {
   switch (action) {
     case 'led': {
       const { color, brightness, on } = payload;
