@@ -1,0 +1,148 @@
+#include "classroom_hardware.h"
+
+#include <Wire.h>
+#include <cmath>
+#include "MKE_I2C_DHT20/MKE_I2C_DHT20.h"
+
+namespace {
+constexpr uint8_t SDA_PIN = 32;
+constexpr uint8_t SCL_PIN = 33;
+constexpr uint8_t LIGHT_PIN = 34;
+constexpr uint8_t TRIG_PIN = 19;
+constexpr uint8_t ECHO_PIN = 21;
+constexpr uint8_t PIR_PIN = 22;
+constexpr uint8_t BUZZER_PIN = 23;
+constexpr uint8_t RED_PIN = 25;
+constexpr uint8_t GREEN_PIN = 26;
+constexpr uint8_t BLUE_PIN = 27;
+constexpr uint8_t SERVO_PIN = 18;
+
+constexpr bool RGB_COMMON_ANODE = false;
+constexpr bool BUZZER_ACTIVE_HIGH = true;
+// Endpoints of the ADC scale. Replace with measured dark/bright endpoints when calibrated.
+constexpr int LIGHT_DARK_ADC = 0;
+constexpr int LIGHT_BRIGHT_ADC = 4095;
+
+constexpr uint8_t RGB_BITS = 8;
+constexpr uint8_t SERVO_BITS = 14;
+constexpr uint32_t SERVO_PERIOD_US = 20000;
+constexpr unsigned int CLOSED_ANGLE = 0;
+constexpr unsigned int OPEN_ANGLE = 50;
+// Keep the initial motion away from the SG90 mechanical ends. Calibrate for the installed linkage.
+constexpr unsigned int CLOSED_PULSE_US = 1200;
+constexpr unsigned int OPEN_PULSE_US = 1755;
+
+MKE_I2C_DHT20 dht20;
+bool i2cReady = false;
+bool rgbReady = false;
+bool servoReady = false;
+uint32_t dhtTriggeredAt = 0;
+
+uint32_t ledDuty(uint8_t colorChannel, const LightState &state) {
+  const unsigned int duty = state.on ? (colorChannel * state.brightness + 50) / 100 : 0;
+  return RGB_COMMON_ANODE ? 255 - duty : duty;
+}
+}
+
+void startHardware() {
+  pinMode(BUZZER_PIN, OUTPUT);
+  writeBuzzer(false);
+  pinMode(TRIG_PIN, OUTPUT);
+  digitalWrite(TRIG_PIN, LOW);
+  pinMode(ECHO_PIN, INPUT);
+  pinMode(PIR_PIN, INPUT_PULLDOWN);
+  analogReadResolution(12);
+
+  const bool redReady = ledcAttachChannel(RED_PIN, 1000, RGB_BITS, 0);
+  const bool greenReady = ledcAttachChannel(GREEN_PIN, 1000, RGB_BITS, 1);
+  const bool blueReady = ledcAttachChannel(BLUE_PIN, 1000, RGB_BITS, 2);
+  const unsigned int off = RGB_COMMON_ANODE ? 255 : 0;
+  const bool redOff = redReady && ledcWrite(RED_PIN, off);
+  const bool greenOff = greenReady && ledcWrite(GREEN_PIN, off);
+  const bool blueOff = blueReady && ledcWrite(BLUE_PIN, off);
+  rgbReady = redOff && greenOff && blueOff;
+  if (!rgbReady) Serial.println("Khoi tao PWM RGB that bai.");
+
+  // Channels 8–15 have independent timers from channels 0–7 on the ESP32.
+  servoReady = ledcAttachChannel(SERVO_PIN, 50, SERVO_BITS, 8);
+  servoReady = writeWindow(false);
+  if (!servoReady) Serial.println("Khoi tao PWM SG90 that bai.");
+
+  i2cReady = Wire.begin(SDA_PIN, SCL_PIN, 100000);
+  if (i2cReady) Wire.setTimeOut(25);
+  else Serial.println("Khoi tao I2C DHT20 that bai.");
+}
+
+bool writeRgb(const LightState &state) {
+  if (!rgbReady) return false;
+  const bool red = ledcWrite(RED_PIN, ledDuty((state.color >> 16) & 255, state));
+  const bool green = ledcWrite(GREEN_PIN, ledDuty((state.color >> 8) & 255, state));
+  const bool blue = ledcWrite(BLUE_PIN, ledDuty(state.color & 255, state));
+  return red && green && blue;
+}
+
+bool writeWindow(bool open) {
+  const unsigned int pulse = open ? OPEN_PULSE_US : CLOSED_PULSE_US;
+  const unsigned int duty = (pulse * (1UL << SERVO_BITS) + SERVO_PERIOD_US / 2) / SERVO_PERIOD_US;
+  return servoReady && ledcWrite(SERVO_PIN, duty);
+}
+
+bool rgbAvailable() {
+  return rgbReady;
+}
+
+bool servoAvailable() {
+  return servoReady;
+}
+
+unsigned int windowAngle(bool open) {
+  return open ? OPEN_ANGLE : CLOSED_ANGLE;
+}
+
+bool writeBuzzer(bool on) {
+  digitalWrite(BUZZER_PIN, on == BUZZER_ACTIVE_HIGH ? HIGH : LOW);
+  return on;
+}
+
+bool pirDetected() {
+  return digitalRead(PIR_PIN) == HIGH;
+}
+
+int readLightAdc() {
+  unsigned int total = 0;
+  for (int i = 0; i < 8; ++i) total += analogRead(LIGHT_PIN);
+  return (total + 4) / 8;
+}
+
+int lightPercent(int raw) {
+  const long percent = map(raw, LIGHT_DARK_ADC, LIGHT_BRIGHT_ADC, 0, 100);
+  return constrain(percent, 0L, 100L);
+}
+
+float readDistanceCm() {
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+  const unsigned long echoUs = pulseIn(ECHO_PIN, HIGH, 26000);
+  const float distance = echoUs * 0.01715f;
+  return distance >= 2 && distance <= 400 ? distance : NAN;
+}
+
+bool beginEnvironmentSample() {
+  if (!i2cReady || dht20.requestData() != 0) return false;
+  dhtTriggeredAt = millis();
+  return true;
+}
+
+bool environmentSamplePending() {
+  const uint32_t elapsed = millis() - dhtTriggeredAt;
+  return elapsed < 85 || (elapsed < 300 && dht20.isMeasuring());
+}
+
+bool readEnvironment(float &temperature, float &humidity) {
+  if (dht20.isMeasuring() || dht20.readData() < 0 || dht20.convert() != MKE_I2C_DHT20_OK) return false;
+  temperature = dht20.getTemperature();
+  humidity = dht20.getHumidity();
+  return std::isfinite(temperature) && temperature >= -40 && temperature <= 80 &&
+         std::isfinite(humidity) && humidity >= 0 && humidity <= 100;
+}

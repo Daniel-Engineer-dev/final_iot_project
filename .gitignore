@@ -3,3 +3,6 @@ node_modules/
 .env
 .env.*
 flows_cred.json
+firmware/CB1_DHT20_MQTT/cb1.local.h
+firmware/SmartClassroom/classroom.local.h
+!.env.example
