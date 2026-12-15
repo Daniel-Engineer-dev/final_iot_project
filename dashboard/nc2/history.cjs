@@ -1,0 +1,82 @@
+const DAY_MS = 24 * 60 * 60 * 1000;
+const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
+const MAX_POINTS = 360;
+const metrics = {
+  temperature: { kind: 'environment', min: -40, max: 80 },
+  humidity: { kind: 'environment', min: 0, max: 100 },
+  lightAdc: { kind: 'sensing', min: 0, max: 4095 },
+  lightPercent: { kind: 'sensing', min: 0, max: 100 },
+  distanceCm: { kind: 'sensing', min: 0, max: 400 }
+};
+
+function dayStart(day) {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return NaN;
+  const time = Date.parse(`${day}T00:00:00+07:00`);
+  if (!Number.isFinite(time) || new Date(time + VIETNAM_OFFSET_MS).toISOString().slice(0, 10) !== day) return NaN;
+  return time;
+}
+
+async function historyResponse(collection, query = {}) {
+  const { metric, from, to } = query;
+  if (typeof metric !== 'string' || !Object.hasOwn(metrics, metric)) {
+    return { statusCode: 400, payload: { error: 'Hãy chọn một loại số đo hợp lệ.' } };
+  }
+  const start = dayStart(from);
+  const lastDay = dayStart(to);
+  if (!Number.isFinite(start) || !Number.isFinite(lastDay) || start > lastDay) {
+    return { statusCode: 400, payload: { error: 'Khoảng ngày không hợp lệ. Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.' } };
+  }
+  if (!collection) return { statusCode: 503, payload: { error: 'Node-RED chưa cấu hình được MongoDB cho lịch sử.' } };
+
+  const end = lastDay + DAY_MS;
+  const { kind, min, max } = metrics[metric];
+  const filter = { kind, recordedAt: { $gte: new Date(start), $lt: new Date(end) },
+    [metric]: { $type: 'number', $gte: min, $lte: max } };
+  const result = { metric, from, to, points: [], count: 0, min: null, max: null, mean: null, aggregated: false };
+
+  try {
+    const raw = await collection.find(filter, { maxTimeMS: 4500, projection: { _id: 0, recordedAt: 1, [metric]: 1 } })
+      .sort({ recordedAt: 1, _id: 1 }).limit(MAX_POINTS + 1).toArray();
+    if (raw.length <= MAX_POINTS) {
+      let sum = 0;
+      for (const row of raw) {
+        const value = row[metric];
+        result.points.push({ at: row.recordedAt.getTime(), value });
+        result.min = result.min === null ? value : Math.min(result.min, value);
+        result.max = result.max === null ? value : Math.max(result.max, value);
+        sum += value;
+      }
+      result.count = raw.length;
+      result.mean = raw.length ? sum / raw.length : null;
+      return { statusCode: 200, payload: result };
+    }
+
+    const interval = (end - start) / MAX_POINTS;
+    const boundaries = Array.from({ length: MAX_POINTS + 1 }, (_, i) =>
+      new Date(i === MAX_POINTS ? end : start + Math.floor(i * interval)));
+    const field = `$${metric}`;
+    const groups = await collection.aggregate([
+      { $match: filter },
+      { $bucket: { groupBy: '$recordedAt', boundaries, output: {
+        count: { $sum: 1 }, min: { $min: field }, max: { $max: field }, value: { $avg: field }, sum: { $sum: field },
+        firstAt: { $min: '$recordedAt' }, lastAt: { $max: '$recordedAt' }
+      } } }
+    ], { maxTimeMS: 4500 }).toArray();
+    let sum = 0;
+    for (const group of groups) {
+      const at = Math.round((group.firstAt.getTime() + group.lastAt.getTime()) / 2);
+      result.points.push({ at, value: group.value });
+      result.count += group.count;
+      result.min = result.min === null ? group.min : Math.min(result.min, group.min);
+      result.max = result.max === null ? group.max : Math.max(result.max, group.max);
+      sum += group.sum;
+    }
+    result.mean = result.count ? sum / result.count : null;
+    result.aggregated = true;
+    return { statusCode: 200, payload: result };
+  } catch {
+    return { statusCode: 503, payload: { error: 'Chưa truy vấn được MongoDB. Kiểm tra kết nối rồi thử lại.' } };
+  }
+}
+
+module.exports = { historyResponse };

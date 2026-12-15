@@ -1,40 +1,37 @@
 <template>
   <main class="sc">
     <header class="hero">
-      <span class="label">Nhóm 07 · Dữ liệu giả lập</span>
       <h1>Phòng học thông minh</h1>
-      <p>Xem số đo trong phòng, điều khiển đèn và cửa sổ, theo dõi sự kiện ngoài giờ.</p>
+      <p>Theo dõi môi trường và thiết bị trong phòng.</p>
     </header>
-    <section v-if="!s.readings" class="card" aria-live="polite">Đang nhận dữ liệu…</section>
-    <section v-else-if="s.role === 'guest'" class="card"><h2>Phiên đã đăng xuất</h2><p>Chọn tài khoản xem trước để mở bảng điều khiển.</p><div><a class="action" href="/dashboard/tai-khoan">Mở tài khoản</a></div></section>
-    <div v-else>
-      <div class="row" style="margin:0 0 13px">
-        <span class="tag" :class="{off: !s.online}"><i class="dot"></i> ESP32 {{ s.online ? 'trực tuyến' : 'ngoại tuyến' }}</span>
-        <span class="muted">Số đo lúc {{ clock(s.readings.time) }}</span>
-      </div>
-      <section class="grid metrics" aria-label="Số đo cảm biến">
-        <article class="card" v-for="metric in metrics" :key="metric.key">
-          <h2>{{ metric.name }}</h2><div class="metric-value">{{ s.readings[metric.key] }} <small>{{ metric.unit }}</small></div>
-          <p>{{ metric.sensor }}</p>
-        </article>
-      </section>
-      <section class="grid">
-        <article class="card">
-          <h2>Thiết bị trong phòng</h2>
-          <div class="split"><span>Đèn RGB</span><span class="tag">{{ s.led.on ? 'Đang bật · ' + s.led.brightness + '%' : 'Đang tắt' }}</span></div>
-          <div class="split"><span>Cửa sổ SG90</span><span class="tag">{{ s.window.open ? 'Đang mở' : 'Đang đóng' }}</span></div>
-          <div class="split"><span>Giám sát ngoài giờ</span><span class="tag">{{ s.armed ? 'Đang bật' : 'Đang tắt' }}</span></div>
-          <div><a class="action alt" href="/dashboard/dieu-khien">Mở trang điều khiển</a></div>
-        </article>
-        <article class="card">
-          <h2>Hoạt động gần đây</h2>
-          <ul class="log" v-if="s.events.length">
-            <li v-for="e in s.events.slice(0, 4)" :key="e.id">{{ e.text }}<time>{{ clock(e.time) }}</time></li>
-          </ul>
-          <p v-else>Chưa có sự kiện. Các thao tác giám sát và thông báo sẽ xuất hiện ở đây.</p>
-        </article>
-      </section>
-    </div>
+    <section class="grid metrics" aria-label="Số đo cảm biến">
+      <article class="card" v-for="metric in metrics" :key="metric.key">
+        <h2>{{ metric.name }}</h2>
+        <div class="metric-value">{{ displayValue(metric.value) }} <small>{{ metric.unit }}</small></div>
+        <p v-if="metric.receivedAt && Number.isFinite(metric.value)">
+          {{ metric.stale ? 'Số đo gần nhất lúc' : 'Cập nhật lúc' }}
+          <time :datetime="new Date(metric.receivedAt).toISOString()">{{ clock(metric.receivedAt) }}</time>
+          <span v-if="metric.adc !== undefined"> · ADC {{ metric.adc }}</span>
+        </p>
+        <p v-else>{{ metric.receivedAt ? 'Không đọc được số đo' : 'Chưa có số đo' }}</p>
+      </article>
+    </section>
+    <section class="grid">
+      <article class="card">
+        <div class="split"><h2>Thiết bị trong phòng</h2><span class="tag" :class="{off:!s.online}">{{ s.online ? 'Trực tuyến' : 'Ngoại tuyến' }}</span></div>
+        <div class="split"><span>Đèn RGB</span><span class="tag">{{ !s.led ? 'Chưa rõ' : s.led.on ? 'Bật · ' + s.led.brightness + '%' : 'Tắt' }}</span></div>
+        <div class="split"><span>Cửa sổ SG90</span><span class="tag">{{ !s.window ? 'Chưa rõ' : s.window.open ? 'Lệnh mở đã áp dụng' : 'Lệnh đóng đã áp dụng' }}</span></div>
+        <div class="split"><span>Giám sát ngoài giờ</span><span class="tag">{{ !s.security ? 'Chưa rõ' : s.security.armed ? 'Bật' : 'Tắt' }}</span></div>
+        <div><a class="action alt" href="/dashboard/dieu-khien">Mở trang điều khiển</a></div>
+      </article>
+      <article class="card">
+        <h2>Hoạt động gần đây</h2>
+        <ul class="log" v-if="s.events?.length">
+          <li v-for="e in s.events.slice(0, 4)" :key="e.id">{{ e.text }}<time>{{ clock(e.time) }}</time></li>
+        </ul>
+        <p v-else>Chưa có sự kiện.</p>
+      </article>
+    </section>
   </main>
 </template>
 <script>
@@ -42,16 +39,29 @@ export default {
   computed: {
     s() { return this.msg?.payload || {} },
     metrics() {
+      const { cb1, lightMeasurement, distanceMeasurement, online } = this.s;
+      const stale = at => !online || Date.now() - at >= 15_000;
+      const environment = { receivedAt: cb1?.receivedAt, stale: stale(cb1?.receivedAt) };
+      const usePercent = Number.isFinite(lightMeasurement?.percent);
+      const lightAt = lightMeasurement?.receivedAt;
+      const distanceAt = distanceMeasurement?.receivedAt;
       return [
-        {key:'temperature',name:'Nhiệt độ',unit:'°C',sensor:'DHT22'},
-        {key:'humidity',name:'Độ ẩm',unit:'%',sensor:'DHT22'},
-        {key:'light',name:'Ánh sáng',unit:'%',sensor:'Quang trở · mức tương đối'},
-        {key:'distance',name:'Khoảng cách',unit:'cm',sensor:'HC-SR04 · vật cản trước lối vào'}
+        { key: 'temperature', name: 'Nhiệt độ', unit: '°C', value: cb1?.temperature, ...environment },
+        { key: 'humidity', name: 'Độ ẩm', unit: '%RH', value: cb1?.humidity, ...environment },
+        { key: 'light', name: 'Ánh sáng', unit: usePercent ? '%' : 'ADC',
+          value: usePercent ? lightMeasurement.percent : lightMeasurement?.adc,
+          adc: usePercent && Number.isFinite(lightMeasurement?.adc) ? lightMeasurement.adc : undefined,
+          receivedAt: lightAt, stale: stale(lightAt) },
+        { key: 'distance', name: 'Khoảng cách', unit: 'cm', value: distanceMeasurement?.value,
+          receivedAt: distanceAt, stale: stale(distanceAt) }
       ]
     }
   },
   methods: {
-    clock(ms) { return new Date(ms).toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}) }
+    displayValue(value) {
+      return Number.isFinite(value) ? value.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) : '—';
+    },
+    clock(ms) { return new Date(ms).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }); }
   }
 }
 </script>

@@ -1,26 +1,54 @@
 <template>
   <main class="sc">
-    <header class="hero"><span class="label">Trí Đức · NC5</span><h1>Tài khoản và phân quyền</h1>
-      <p>Chọn một vai trò để xem dashboard phản ứng thế nào. Các lựa chọn này dùng chung trong bản xem trước trên máy này.</p></header>
+    <header class="hero"><h1>Tài khoản</h1><p>Quản lý phiên đăng nhập của bạn.</p></header>
     <section class="card">
-      <div class="split"><h2>Phiên xem trước</h2><span class="tag">{{ roleLabel }}</span></div>
-      <div class="roles">
-        <div><button :class="{alt:s.role !== 'operator'}" @click="choose('operator')">Vào vai điều khiển</button><p>Đọc số đo, gửi lệnh và đổi cấu hình.</p></div>
-        <div><button :class="{alt:s.role !== 'viewer'}" @click="choose('viewer')">Vào vai chỉ xem</button><p>Đọc số đo, xem biểu đồ và hỏi trợ lý.</p></div>
-        <div><button class="alt" @click="choose('guest')">Đăng xuất mô phỏng</button><p>Dashboard yêu cầu chọn lại tài khoản.</p></div>
-      </div>
-      <p class="notice" role="status">{{ s.messages?.account || 'Bản xem trước dùng tài khoản mẫu.' }}</p>
-      <p>Phiên thật và lưu tài khoản MongoDB sẽ được bổ sung trong phần NC5.</p>
-      <div><a class="action alt" href="/dashboard/dieu-khien">Kiểm tra trang điều khiển</a></div>
+      <p v-if="loading" role="status">Đang tải thông tin tài khoản…</p>
+      <template v-else-if="user">
+        <div class="split">
+          <h2>{{ user.username }}</h2>
+          <span class="tag">{{ user.role === 'operator' ? 'Điều khiển' : 'Chỉ xem' }}</span>
+        </div>
+        <p v-if="user.role === 'operator'">Bạn có thể xem số đo, điều khiển thiết bị và thay đổi cấu hình phòng.</p>
+        <p v-else>Bạn có thể xem số đo, lịch sử và hỏi trợ lý về phòng học.</p>
+        <div><button class="alt" :disabled="leaving" @click="logout">{{ leaving ? 'Đang đăng xuất…' : 'Đăng xuất' }}</button></div>
+      </template>
+      <p v-if="error" class="notice" role="status">{{ error }}</p>
     </section>
   </main>
 </template>
+
 <script>
 export default {
-  computed: {
-    s() { return this.msg?.payload || {} },
-    roleLabel() { return {operator:'Điều khiển',viewer:'Chỉ xem',guest:'Đã đăng xuất'}[this.s.role] || 'Đang tải' }
+  data() { return { user: null, csrfToken: '', loading: true, leaving: false, error: '' } },
+  async mounted() {
+    try {
+      const response = await fetch('/api/auth/session', { cache: 'no-store' })
+      if (!response.ok) throw new Error()
+      const session = await response.json()
+      if (!session.user) return window.location.replace('/dang-nhap')
+      this.user = session.user
+      this.csrfToken = session.csrfToken
+    } catch {
+      this.error = 'Chưa tải được thông tin tài khoản. Hãy tải lại trang.'
+    } finally {
+      this.loading = false
+    }
   },
-  methods: { choose(role) { this.send({payload:{action:'role',role}}) } }
+  methods: {
+    async logout() {
+      this.leaving = true
+      this.error = ''
+      try {
+        const response = await fetch('/api/auth/logout', { method: 'POST', headers: { 'X-CSRF-Token': this.csrfToken } })
+        if (response.ok || response.status === 401) return window.location.replace('/dang-nhap')
+        const result = await response.json()
+        this.error = result.error || 'Chưa đăng xuất được. Hãy thử lại.'
+      } catch {
+        this.error = 'Chưa kết nối được máy chủ. Hãy thử lại.'
+      } finally {
+        this.leaving = false
+      }
+    }
+  }
 }
 </script>

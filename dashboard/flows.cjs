@@ -1,6 +1,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { ENV_TOPIC, SENSING_TOPIC, CONTROL_TOPIC, SECURITY_TOPIC, AVAILABILITY_TOPIC } = require('./nc1/records.cjs');
+const { sessionData, sessionMethods } = require('./widgets/classroom-session.js');
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8').replace(/^\uFEFF/, '');
+// FlowFuse ui-template accepts plain Vue component options and does not expand mixins.
+const readWidget = id => read('widgets/' + id + '.vue')
+  .replace('/* session data */', () => Object.entries(sessionData)
+    .map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join(', ') + ', ')
+  .replace('/* session methods */', () => Object.values(sessionMethods).join(',\n') + ',');
 
 module.exports = function buildFlows() {
   const nodes = [];
@@ -8,7 +15,7 @@ module.exports = function buildFlows() {
     ['duc', 'Trí Đức · CB2, NC4–NC6'],
     ['viet', 'Quốc Việt · CB1, NC1–NC3'],
     ['tri', 'Xuân Trí · CB3, NC7–NC9'],
-    ['shared', 'Dùng chung · thiết bị và dữ liệu giả lập']
+    ['shared', 'Dùng chung · ESP32 và dashboard']
   ];
   for (const [id, label] of owners) nodes.push({ id, type: 'tab', label, disabled: false, info: '' });
 
@@ -45,9 +52,9 @@ module.exports = function buildFlows() {
       { id: group, type: 'ui-group', name, page, width: '12', height: '1', order: 1,
         showTitle: false, className: '', visible: 'true', disabled: 'false', groupType: 'default' },
       { id: widget, type: 'ui-template', z: owner, group, page: '', ui: '', name,
-        order: 1, width: '12', height: '0', format: read('widgets/' + id + '.vue'), storeOutMessages: false,
+        order: 1, width: '12', height: '0', format: readWidget(id), storeOutMessages: false,
         fwdInMessages: false, resendOnRefresh: true, templateScope: 'local', className: '',
-        x: 425, y, wires: [['actions_' + owner]] }
+        x: 425, y, wires: [[]] }
     );
     widgetIds.push(widget);
   }
@@ -58,22 +65,52 @@ module.exports = function buildFlows() {
   const ownerWidgets = Object.fromEntries(owners.map(([id]) => [
     id, widgetIds.filter((_, i) => screens[i][4] === id)
   ]));
-  for (const [id] of owners) {
-    nodes.push(
-      { id: 'actions_' + id, type: 'link out', z: id, name: 'Gửi thao tác tới bộ giả lập',
-        mode: 'link', links: ['sim_in'], x: 620, y: 100, wires: [] },
-      { id: 'updates_' + id, type: 'link in', z: id, name: 'Nhận dữ liệu giả lập',
-        links: ['sim_out'], x: 270, y: 100, wires: [ownerWidgets[id]] }
-    );
-  }
+  for (const [id] of owners) nodes.push({
+    id: 'updates_' + id, type: 'link in', z: id, name: 'Nhận trạng thái dashboard',
+    links: ['sim_out'], x: 270, y: 100, wires: [ownerWidgets[id]]
+  });
+  const sourceNodes = [
+    [ENV_TOPIC, 'cb1_mqtt_in', 'CB1 · Nhận số đo DHT20'],
+    [SENSING_TOPIC, 'nc1_sensing_in', 'CB3 và NC7 · Ánh sáng, khoảng cách'],
+    [CONTROL_TOPIC, 'nc1_control_in', 'NC1 · Phản hồi điều khiển'],
+    [SECURITY_TOPIC, 'nc1_security_in', 'NC1 · Sự kiện giám sát'],
+    [AVAILABILITY_TOPIC, 'nc1_availability_in', 'NC1 · Trạng thái ESP32']
+  ];
   nodes.push(
-    { id: 'tick', type: 'inject', z: 'shared', name: 'Cập nhật mỗi 5 giây', props: [{ p: 'topic', vt: 'str' }],
-      repeat: '5', once: true, onceDelay: '0.5', topic: 'tick', x: 150, y: 255, wires: [['sim']] },
-    { id: 'sim_in', type: 'link in', z: 'shared', name: 'Nhận thao tác từ các trang',
-      links: owners.map(([id]) => 'actions_' + id), x: 205, y: 305, wires: [['sim']] },
-    { id: 'sim', type: 'function', z: 'shared', name: 'Thiết bị và dịch vụ giả lập',
-      func: read('simulator.js'), outputs: 1, initialize: '', finalize: '',
-      x: 440, y: 270, wires: [['sim_out']] },
+    { id: 'cb1_broker', type: 'mqtt-broker', name: 'MQTT cục bộ', broker: '127.0.0.1', port: String(Number(process.env.MQTT_PORT || 1883)),
+      clientid: '', autoConnect: true, usetls: false, protocolVersion: 4, keepalive: '60', cleansession: true },
+    ...sourceNodes.map(([topic, id, name], index) => ({ id, type: 'mqtt in', z: 'viet',
+      name, topic, qos: topic === ENV_TOPIC ? '0' : '1', datatype: 'json',
+      broker: 'cb1_broker', inputs: 0, x: 280, y: 200 + index * 55, wires: [['nc1_route']] })),
+    { id: 'nc1_route', type: 'function', z: 'viet', name: 'NC1 · Kiểm tra dữ liệu và thêm giờ nhận',
+      func: read('nc1/route.js'), outputs: 2, x: 610, y: 285, wires: [['cb1_to_state', 'nc3_sample'], ['nc1_write']] },
+    { id: 'cb1_to_state', type: 'link out', z: 'viet', name: 'Cập nhật số đo trên Tổng quan',
+      mode: 'link', links: ['sim_in'], x: 875, y: 200, wires: [] },
+    { id: 'nc3_sample', type: 'function', z: 'viet', name: 'NC3 · Cảnh báo nhiệt độ qua Gmail',
+      func: read('nc3/sample.js'), outputs: 0, x: 930, y: 255, wires: [] },
+    { id: 'nc1_flush', type: 'inject', z: 'viet', name: 'NC1 · Thử ghi lại mỗi 5 giây',
+      props: [{ p: 'topic', vt: 'str' }], repeat: '5', once: true, onceDelay: '0.5', topic: 'nc1/flush',
+      x: 600, y: 465, wires: [['nc1_write']] },
+    { id: 'nc1_write', type: 'function', z: 'viet', name: 'NC1 · Lưu lịch sử MongoDB',
+      func: read('nc1/write.js'), outputs: 1, x: 920, y: 325, wires: [['nc1_debug', 'cb1_to_state']] },
+    { id: 'nc1_debug', type: 'debug', z: 'viet', name: 'NC1 · Trạng thái lưu', active: false,
+      tosidebar: true, console: false, complete: 'payload', targetType: 'msg', x: 1150, y: 325, wires: [] },
+    { id: 'nc2_request', type: 'http in', z: 'viet', name: 'NC2 · Yêu cầu lịch sử', url: '/api/nc2/history',
+      method: 'get', upload: false, x: 280, y: 560, wires: [['nc2_query']] },
+    { id: 'nc2_query', type: 'function', z: 'viet', name: 'NC2 · Truy vấn MongoDB theo ngày',
+      func: read('nc2/request.js'), outputs: 1, x: 605, y: 560, wires: [['nc2_response']] },
+    { id: 'nc2_response', type: 'http response', z: 'viet', name: 'NC2 · Trả số đo cho biểu đồ',
+      x: 930, y: 560, wires: [] },
+    { id: 'tick', type: 'inject', z: 'shared', name: 'Kiểm tra kết nối và lệnh chờ', props: [{ p: 'topic', vt: 'str' }],
+      repeat: '2', once: true, onceDelay: '0.5', topic: 'tick', x: 150, y: 255, wires: [['sim']] },
+    { id: 'sim_in', type: 'link in', z: 'shared', name: 'Nhận thao tác và số đo',
+      links: ['cb1_to_state'], x: 205, y: 305, wires: [['sim']] },
+    { id: 'sim', type: 'function', z: 'shared', name: 'Trạng thái dashboard',
+      func: read('classroom.js'), outputs: 2, initialize: '', finalize: '',
+      x: 440, y: 270, wires: [['sim_out'], ['classroom_mqtt_out']] },
+    { id: 'classroom_mqtt_out', type: 'mqtt out', z: 'shared', name: 'Gửi lệnh đến ESP32',
+      broker: 'cb1_broker', topic: '', qos: '1', retain: 'false',
+      x: 685, y: 335, wires: [] },
     { id: 'sim_out', type: 'link out', z: 'shared', name: 'Cập nhật các trang', mode: 'link',
       links: owners.map(([id]) => 'updates_' + id), x: 655, y: 270, wires: [] }
   );

@@ -1,0 +1,165 @@
+const express = require('express');
+
+const freshnessMs = 15000;
+const vietnamOffset = 7 * 60 * 60 * 1000;
+const metrics = {
+  temperature: { name: 'Nhiệt độ', unit: '°C' },
+  humidity: { name: 'Độ ẩm', unit: '%RH' },
+  lightAdc: { name: 'Ánh sáng', unit: 'ADC' },
+  lightPercent: { name: 'Ánh sáng', unit: '%' },
+  distanceCm: { name: 'Khoảng cách', unit: 'cm' }
+};
+const closeTerms = [
+  ['temperature', /nhiệt|bao nhiêu độ|mấy độ|temperature/u],
+  ['humidity', /độ ẩm|ẩm độ|humidity/u],
+  ['lightAdc', /ánh sáng|quang trở|light/u],
+  ['distanceCm', /khoảng cách|siêu âm|distance/u],
+  ['led', /đèn|\bled\b/u],
+  ['window', /cửa|servo/u],
+  ['security', /giám sát|chuyển động|còi|\bpir\b/u]
+];
+const dateFormat = new Intl.DateTimeFormat('vi-VN', {
+  dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Ho_Chi_Minh'
+});
+
+function isoDate(now) {
+  return new Date(now + vietnamOffset).toISOString().slice(0, 10);
+}
+
+function historyRange(question, now) {
+  const dates = Array.from(question.matchAll(/\b\d{4}-\d{2}-\d{2}\b/gu), match => match[0]);
+  if (dates.length) return { from: dates[0], to: dates[1] || dates[0] };
+  const day = isoDate(now - (/hôm qua/u.test(question) ? 24 * 60 * 60 * 1000 : 0));
+  return { from: day, to: day };
+}
+
+function observation(value, at, now) {
+  if (value === null || value === undefined || !Number.isFinite(at) || at <= 0 || at > now + 1000) return undefined;
+  return { value, at: new Date(at).toISOString(), stale: now - at >= freshnessMs };
+}
+
+function contextFor(state, now) {
+  if (!state) return {};
+  const { cb1, lightMeasurement, distanceMeasurement, led, window, security } = state;
+  const active = value => value === true ? 'bật' : 'tắt';
+  return {
+    temperature: observation(cb1?.temperature, cb1?.receivedAt, now),
+    humidity: observation(cb1?.humidity, cb1?.receivedAt, now),
+    lightAdc: observation(lightMeasurement?.adc, lightMeasurement?.receivedAt, now),
+    lightPercent: observation(lightMeasurement?.percent, lightMeasurement?.receivedAt, now),
+    distanceCm: observation(distanceMeasurement?.value, distanceMeasurement?.receivedAt, now),
+    led: observation(typeof led?.on === 'boolean' ? active(led.on) : null, led?.receivedAt, now),
+    window: observation(typeof window?.open === 'boolean' ? (window.open ? 'mở' : 'đóng') : null, window?.receivedAt, now),
+    security: observation(typeof security?.armed === 'boolean'
+      ? `Giám sát ${active(security.armed)}, ${security.motion ? 'phát hiện' : 'không phát hiện'} chuyển động, còi ${active(security.buzzer)}` : null,
+    security?.receivedAt, now)
+  };
+}
+
+function summary(context, requested, history) {
+  if (history) {
+    const metric = metrics[history.metric];
+    const dateRange = history.from === history.to ? `ngày ${history.from}` : `từ ${history.from} đến ${history.to}`;
+    const range = `${metric.name} ${dateRange} có ${history.count} mẫu. Mức thấp nhất ${history.min} ${metric.unit}, cao nhất ${history.max} ${metric.unit}.`;
+    if (!Number.isFinite(history.mean)) return [range];
+    return [range, `Trung bình ${history.mean.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ${metric.unit}.`];
+  }
+  const selected = requested.size ? requested : new Set(Object.keys(context));
+  const names = { led: 'Đèn', window: 'Cửa sổ', security: 'An ninh' };
+  return Array.from(selected, key => {
+    const point = context[key];
+    const name = metrics[key]?.name || names[key];
+    if (!point) return requested.size ? `${name} chưa có dữ liệu.` : '';
+    const value = typeof point.value === 'number' ? `${point.value.toLocaleString('vi-VN')} ${metrics[key].unit}` : point.value;
+    const time = dateFormat.format(new Date(point.at));
+    return `${name}: ${value} (${point.stale ? 'mẫu cũ, ' : ''}${time}).`;
+  }).filter(Boolean);
+}
+
+async function generate({ key, model, question, context, history, fetcher }) {
+  const instructions = [
+    'Bạn là trợ lý của phòng học thông minh. Trả lời bằng tiếng Việt, ngắn gọn.',
+    'Chỉ dựa trên dữ liệu JSON máy chủ cung cấp. Thời điểm là ISO 8601, hãy quy đổi sang giờ Việt Nam khi hiển thị.',
+    'Nếu trường thiếu, hãy nói thiếu dữ liệu. Trường stale=true là mẫu cũ. Khi ESP32 ngoại tuyến, các số đo là lần nhận gần nhất.',
+    'Không tự thêm số đo hay suy diễn về dữ liệu. Bạn chỉ trả lời câu hỏi, không thể điều khiển thiết bị.'
+  ].join(' ');
+  const response = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: instructions }] },
+      contents: [{ role: 'user', parts: [{ text: JSON.stringify({ question, context, history }) }] }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 1000 }
+    })
+  });
+  if (!response.ok) throw new Error(`Gemini HTTP ${response.status}`);
+  const result = await response.json();
+  const responseText = result.candidates?.[0]?.content?.parts?.filter(part => !part.thought)
+    .map(part => part.text || '').join('').trim();
+  if (!responseText) throw new Error('Gemini empty response');
+  return responseText.slice(0, 2200);
+}
+
+const defaultModel = 'gemini-3.1-flash-lite';
+
+function mountChat(app, { auth, getState, archive, apiKey, model = defaultModel, fetcher = fetch }) {
+  const limiter = new Map();
+  const key = apiKey?.trim();
+  const modelName = typeof model === 'string' && /^gemini-[a-z0-9.-]+$/i.test(model.trim()) ? model.trim() : defaultModel;
+  app.post('/api/classroom/chat', auth.requireUser, auth.requireCsrf, express.json({ limit: '2kb' }), async (req, res) => {
+    const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+    if (!question || question.length > 240) return res.status(400).json({ error: 'Nhập câu hỏi từ 1 đến 240 ký tự.' });
+    const now = Date.now();
+    const name = req.classroomUser.username;
+    for (const [username, expires] of limiter) if (expires <= now) limiter.delete(username);
+    if (limiter.has(name) || limiter.size >= 300) return res.status(429).json({ error: 'Hãy đợi vài giây trước khi gửi câu hỏi tiếp theo.' });
+    limiter.set(name, now + 15000);
+
+    const normalized = question.toLocaleLowerCase('vi');
+    const requested = new Set(closeTerms.filter(([, pattern]) => pattern.test(normalized)).map(([metric]) => metric));
+    const state = getState();
+    const readings = contextFor(state, now);
+    const queriesHistory = /lịch sử|hôm nay|hôm qua|trung bình|cao nhất|thấp nhất|\b\d{4}-\d{2}-\d{2}\b/u.test(normalized);
+    let history;
+    if (queriesHistory) {
+      const candidates = Array.from(requested).filter(metric => Object.hasOwn(metrics, metric));
+      if (candidates.length !== 1) {
+        return res.json({ answer: 'Bạn muốn xem lịch sử của nhiệt độ, độ ẩm, ánh sáng hay khoảng cách?', provider: null, evidence: [] });
+      }
+      const metric = candidates[0];
+      const { from, to } = historyRange(normalized, now);
+      let result;
+      try {
+        result = await archive.history({ metric, from, to });
+      } catch {
+        result = { statusCode: 503 };
+      }
+      if (result.statusCode === 400) {
+        return res.json({ answer: 'Khoảng ngày chưa hợp lệ. Hãy nhập theo dạng YYYY-MM-DD.', provider: null, evidence: [] });
+      }
+      if (result.statusCode !== 200) {
+        return res.json({ answer: 'Chưa truy vấn được lịch sử trên MongoDB. Bạn có thể thử lại sau.', provider: null, evidence: [] });
+      }
+      const { count, min, max, points, aggregated } = result.payload;
+      if (!count) return res.json({ answer: `${metrics[metric].name} chưa có mẫu lưu trong khoảng ngày đã chọn.`, provider: null, evidence: [] });
+      const mean = result.payload.mean ?? (aggregated ? undefined : points.reduce((sum, point) => sum + point.value, 0) / count);
+      history = { metric, from, to, count, min, max, mean, unit: metrics[metric].unit };
+    }
+
+    const available = requested.size ? Array.from(requested).some(metric => readings[metric]) : Object.values(readings).some(Boolean);
+    if (!available && !history) return res.json({ answer: 'Chưa nhận được dữ liệu thực tế cho câu hỏi này.', provider: null, evidence: [] });
+
+    const evidence = summary(readings, requested, history);
+    if (!history && !state?.online) evidence.unshift('ESP32 đang ngoại tuyến. Thông tin hiển thị là lần nhận gần nhất.');
+    const context = history ? null : { online: state?.online === true, readings };
+    if (!key) return res.json({ answer: evidence.join(' '), provider: null, evidence: [], notice: 'Gemini chưa được cấu hình.' });
+    try {
+      const answer = await generate({ key, model: modelName, question, context, history, fetcher });
+      res.json({ answer, provider: 'Gemini', evidence });
+    } catch {
+      res.json({ answer: evidence.join(' '), provider: null, evidence: [], notice: 'Gemini chưa phản hồi. Dữ liệu từ hệ thống vẫn được hiển thị.' });
+    }
+  });
+}
+
+module.exports = { mountChat };

@@ -1,45 +1,42 @@
 <template>
   <main class="sc">
-    <header class="hero"><span class="label">Trí Đức · CB2, NC4, NC6</span><h1>Điều khiển thiết bị</h1>
-      <p>Thử LED RGB, cửa sổ SG90 và nhật ký thông báo trên điện thoại.</p></header>
-    <div v-if="!s.led" class="card">Đang nhận dữ liệu…</div>
-    <div v-else-if="s.role === 'guest'" class="card"><p>Hãy chọn tài khoản xem trước để tiếp tục.</p><div><a class="action" href="/dashboard/tai-khoan">Mở tài khoản</a></div></div>
-    <div v-else>
-      <p v-if="!canEdit" class="notice wide">Bạn đang dùng tài khoản chỉ xem.</p>
+    <header class="hero"><h1>Điều khiển thiết bị</h1><p>Đèn RGB và cửa sổ của phòng học.</p></header>
+    <div>
+      <p v-if="classroomUser && !canEdit" class="notice wide">Tài khoản của bạn có quyền xem trạng thái thiết bị.</p>
+      <p v-if="!s.online" class="notice wide">ESP32 ngoại tuyến. Điều khiển sẽ khả dụng khi thiết bị kết nối.</p>
+      <p v-if="actionError" class="notice wide" role="alert">{{ actionError }}</p>
       <section class="grid">
         <article class="card">
-          <div class="split"><h2>LED RGB</h2><span class="tag">{{ s.led.on ? 'Đang bật' : 'Đang tắt' }}</span></div>
-          <div class="row"><span :style="{display:'inline-block',width:'30px',height:'30px',borderRadius:'50%',background:s.led.on ? s.led.color : '#839697',opacity:s.led.on ? Math.max(.25,s.led.brightness/100) : 1}"></span>
+          <div class="split"><h2>Đèn RGB</h2><span class="tag">{{ !s.led ? 'Chưa rõ' : s.led.on ? 'Đang bật' : 'Đang tắt' }}</span></div>
+          <div v-if="s.led" class="row"><span :style="{display:'inline-block',width:'30px',height:'30px',borderRadius:'50%',background:s.led.on ? s.led.color : '#839697',opacity:s.led.on ? Math.max(.25,s.led.brightness/100) : 1}"></span>
             <span class="muted">Đã áp dụng {{ s.led.color }} · {{ s.led.brightness }}%</span></div>
           <form @submit.prevent="apply(true)">
             <label>Màu đèn <input type="color" v-model="color" :disabled="busy('led')"></label>
             <label>Độ sáng {{ brightness }}% <input type="range" v-model.number="brightness" min="0" max="100" :disabled="busy('led')"></label>
             <div class="row"><button :disabled="busy('led')" type="submit">Bật / áp dụng</button><button class="alt" :disabled="busy('led')" @click="apply(false)" type="button">Tắt đèn</button></div>
           </form>
-          <p role="status">{{ s.messages.led || 'Chưa gửi lệnh LED.' }}</p>
+          <p role="status">{{ s.messages?.led || 'Chưa gửi lệnh cho đèn.' }}</p>
         </article>
         <article class="card">
-          <div class="split"><h2>Cửa sổ SG90</h2><span class="tag">{{ s.window.open ? 'Đang mở' : 'Đang đóng' }}</span></div>
-          <p>Trạng thái cập nhật sau khi nhận phản hồi cho đúng mã lệnh.</p>
+          <div class="split"><h2>Cửa sổ SG90</h2><span class="tag">{{ !s.window ? 'Chưa rõ' : s.window.open ? 'Lệnh mở đã áp dụng' : 'Lệnh đóng đã áp dụng' }}</span></div>
+          <p v-if="Number.isFinite(s.window?.angle)">Góc servo đã đặt {{ s.window.angle }}°</p>
           <div class="row"><button :disabled="busy('window')" @click="command('window',{open:true})">Mở cửa sổ</button>
             <button class="alt" :disabled="busy('window')" @click="command('window',{open:false})">Đóng cửa sổ</button></div>
-          <p role="status">{{ s.messages.window || 'Chưa gửi lệnh cửa sổ.' }}</p>
-          <div class="row"><button class="alt" :disabled="!canEdit" @click="command('timeout')">{{ s.timeoutNext ? 'Hủy thử mất phản hồi' : 'Thử mất phản hồi' }}</button>
-          <span class="muted" v-if="s.timeoutNext">Lệnh thiết bị tiếp theo sẽ hết thời gian chờ.</span></div>
+          <p role="status">{{ s.messages?.window || 'Chưa gửi lệnh cho cửa sổ.' }}</p>
         </article>
       </section>
       <section class="grid">
         <article class="card">
           <h2>Thông báo điện thoại · ntfy</h2>
           <form @submit.prevent="command('ntfy',{channel})">
-            <label>Tên kênh giả lập <input type="text" v-model="channel" placeholder="phong-hoc-07" :disabled="!canEdit" required></label>
-            <div><button :disabled="!canEdit">Lưu kênh</button></div>
+            <label>Tên kênh <input type="text" v-model="channel" placeholder="Tên kênh trong ứng dụng ntfy" :disabled="!canEdit" maxlength="64" required></label>
+            <div><button :disabled="!canEdit || requesting">Lưu kênh</button></div>
           </form>
-          <p role="status">{{ s.messages.ntfy || 'Chưa có kênh. Bản xem trước chỉ ghi vào nhật ký.' }}</p>
+          <p role="status">{{ s.messages?.ntfy || (s.ntfyConfigured ? 'Đã cấu hình kênh thông báo.' : 'Chưa cấu hình kênh thông báo.') }}</p>
         </article>
         <article class="card"><h2>Nhật ký ntfy</h2>
-          <ul class="log" v-if="notifications.length"><li v-for="e in notifications" :key="e.id">{{ e.text }}</li></ul>
-          <p v-else>Chưa có thông báo. Lưu kênh rồi thử mở cửa sổ.</p>
+          <ul class="log" v-if="notifications.length"><li v-for="e in notifications" :key="e.id">{{ e.text }}<time>{{ clock(e.time) }}</time></li></ul>
+          <p v-else>Chưa gửi thông báo nào.</p>
         </article>
       </section>
     </div>
@@ -47,25 +44,28 @@
 </template>
 <script>
 export default {
-  data() { return {color:'#23c6a6',brightness:60,channel:'phong-hoc-07', seeded:false} },
+  data() { return { /* session data */ color:'#23c6a6', brightness:60, channel:'', seededLed:false } },
   computed: {
     s() { return this.msg?.payload || {} },
-    canEdit() { return this.s.role === 'operator' },
+    canEdit() { return this.classroomUser?.role === 'operator'; },
     notifications() { return this.s.events?.filter(e=>e.kind==='ntfy').slice(0,5) || [] }
   },
   watch: {
+    privateSettings(settings) { if (settings && !this.channel) this.channel = settings.ntfyTopic || ''; },
     s: { immediate:true, handler(value) {
-      if (!this.seeded && value.led) {
-        this.color=value.led.color; this.brightness=value.led.brightness;
-        if (value.ntfyTopic) this.channel=value.ntfyTopic;
-        this.seeded=true
+      if (!this.seededLed && value.led) {
+        this.color = value.led.color;
+        this.brightness = value.led.brightness;
+        this.seededLed = true;
       }
     } }
   },
+  mounted() { this.readSession(); },
   methods: {
-    busy(device) { return !this.canEdit || !this.s.online || Boolean(this.s.pending?.[device]) },
-    command(action,fields={}) { this.send({payload:{action,...fields}}) },
-    apply(on) { this.command('led',{color:this.color,brightness:this.brightness,on}) }
+    /* session methods */
+    busy(device) { return !this.canEdit || this.requesting || !this.s.online || Boolean(this.s.pending?.[device]); },
+    apply(on) { this.command('led', { color: this.color, brightness: this.brightness, on }); },
+    clock(ms) { return new Date(ms).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }); }
   }
 }
 </script>
