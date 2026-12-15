@@ -1,31 +1,41 @@
-# Phòng học thông minh · Dashboard Nhóm 07
+# Phòng học thông minh · Nhóm 07
 
-Bản xem trước dùng Node-RED và FlowFuse. Cảm biến, phản hồi ESP32, email, ntfy và chatbot đều được mô phỏng trên máy. Vai trò mẫu dùng chung trong một tiến trình xem trước. NC5 thật sẽ cần đăng nhập, phiên và kiểm tra quyền phía máy chủ.
+ESP32 đọc DHT20, quang trở, HC-SR04 và PIR. Node-RED nhận bản tin MQTT, cập nhật FlowFuse Dashboard, lưu lịch sử vào MongoDB Atlas và gửi các lệnh LED, servo, giám sát. Khi đã bật giám sát, ESP32 xử lý PIR và buzzer tại chỗ.
 
-## Chạy trên máy
+## Chạy dự án
 
-Cần Node.js 22 trở lên. Mở terminal trong thư mục này rồi chạy `npm ci` và `npm start`.
+1. Cài Node.js 22 trở lên. Chạy `npm ci` trong thư mục dự án.
+2. Sao chép `.env.example` thành `.env`. Tạo mật khẩu riêng cho `NC5_OPERATOR_PASSWORD` và `NODE_RED_ADMIN_PASSWORD`. Tài khoản tự đăng ký trên dashboard có quyền xem.
+3. Kết nối ESP32 với Wi-Fi 2,4 GHz có đường tới máy chạy MQTT. Điền IPv4 của máy chủ vào `CB1_MQTT_LAN_IP`. Nếu dùng Windows Mobile hotspot, chạy `ipconfig` để xác nhận IPv4 của card Wi-Fi Direct đang cấp mạng cho ESP32.
+4. Chạy `npm run mqtt` ở terminal thứ nhất. Broker MQTT cục bộ sẽ tạo mật khẩu thiết bị tại `.runtime/cb1-mqtt-password.txt`.
+5. Mở `firmware/SmartClassroom/SmartClassroom.ino` trong Arduino IDE, chọn **DOIT ESP32 DEVKIT V1**. Sao chép `classroom.example.h` thành `classroom.local.h` cạnh sketch. Điền tên và mật khẩu Wi-Fi, IPv4 máy chạy broker, và mật khẩu MQTT bước 4. Giữ hai cổng MQTT giống nhau. Nạp sketch và mở Serial Monitor ở 115200 baud.
+6. Chạy `npm start` ở terminal thứ hai. Mở địa chỉ dashboard in ra trong terminal và đăng nhập bằng tài khoản điều khiển trong `.env`.
 
-- Dashboard: http://127.0.0.1:1888/dashboard/
-- Node-RED Editor: http://127.0.0.1:1888/editor/
-- Nếu cổng 1888 bận, đặt biến môi trường `PORT` trước khi chạy.
-- Mỗi lần khởi động, mã nguồn tạo lại `.runtime/flows.json` và đặt lại trạng thái giả lập. Nếu sửa trong Editor, export luồng thành JSON riêng trước khi dừng. Mã chuẩn nằm trong `dashboard/`. Không commit `.runtime`, `node_modules` hay thông tin đăng nhập.
+Mặc định dashboard ở [127.0.0.1:1888/dashboard](http://127.0.0.1:1888/dashboard/). Đặt `CLASSROOM_HOST` là IPv4 của mạng mà các máy truy cập dùng chung nếu cần mở dashboard trên mạng đó. Editor dùng đường dẫn `/editor/`, chỉ mở trên chính máy chạy Node-RED và cần tài khoản Editor riêng. Muốn dùng Tailscale Serve qua HTTPS, cấu hình Node-RED lắng nghe tại `127.0.0.1` và dùng tài khoản thuộc tailnet được nhóm cấp quyền.
 
-## Phát triển song song
+## Chân firmware
 
-| Thành viên | File trong dashboard/widgets | Phụ trách |
-| --- | --- | --- |
-| Trí Đức | control.vue, account.vue | LED RGB, servo, phân quyền và ntfy |
-| Quốc Việt | history.vue | DHT22, lịch sử và cảnh báo email |
-| Xuân Trí | security.vue, chat.vue | Ánh sáng, khoảng cách, PIR/còi và chatbot |
-| Dùng chung | overview.vue, style.css | Tổng quan và giao diện chung |
+| Thiết bị | Chân tín hiệu trên ESP32 |
+| --- | --- |
+| DHT20 I²C | SDA GPIO32, SCL GPIO33 |
+| LED RGB âm chung | R GPIO25, G GPIO26, B GPIO27, mỗi chân có điện trở hạn dòng |
+| Quang trở | AO GPIO34 |
+| SG90 | PWM GPIO18, nguồn servo 5 V nhánh riêng và nối chung GND |
+| HC-SR04 | TRIG GPIO19, ECHO vào GPIO21 qua mạch chia áp |
+| PIR HC-SR501 | OUT GPIO22 |
+| Module buzzer | IN GPIO23 |
 
-Editor có một tab flow cho mỗi thành viên và một tab dùng chung. Mỗi thành viên làm trên nhánh riêng và thử trên máy mình. Khi sửa trực tiếp trong Editor, export các node hoặc tab đã sửa để review. Khi ghép, đưa thay đổi đã duyệt về nguồn chuẩn để khởi động lại được từ Git. Cấu hình các trang nằm trong `dashboard/flows.cjs`. Nguồn dữ liệu giả nằm trong `dashboard/simulator.js`.
+Kiểm tra các chân, hạn dòng LED và nguồn servo trước khi chạy. Góc servo trong firmware là giá trị đặt để thử cơ cấu. Dashboard hiển thị xác nhận ESP32 đã xuất lệnh PWM vì SG90 chưa có cảm biến phản hồi vị trí.
 
-## Kết nối thiết bị sau khi duyệt
+## Dịch vụ
 
-- Nhiệt độ và độ ẩm dùng `classroom/env/telemetry`. Ánh sáng và khoảng cách dùng `classroom/sensing/telemetry`.
-- LED và servo dùng `classroom/control/cmd` và `classroom/control/state`. Ghép lệnh và phản hồi bằng `commandId`.
-- Giám sát dùng `classroom/security/cmd` và `classroom/security/event`. Trạng thái kết nối dùng `classroom/device/availability`.
+| Chức năng | Cấu hình |
+| --- | --- |
+| NC1, NC2 và NC5 | Điền `NC1_MONGODB_URI` và `NC1_MONGODB_DB` cho Atlas. Máy chạy Node-RED cần có IP trong Access List. Node-RED giữ bản ghi chưa gửi trong hàng đợi cục bộ khi Atlas gián đoạn. |
+| NC3 | Điền `NC3_GMAIL_USER` và `NC3_GMAIL_APP_PASSWORD`. Tài khoản điều khiển dùng trang **Lịch sử và email** để chọn địa chỉ nhận, ngưỡng và gửi thử. |
+| NC6 | Trong **Điều khiển**, đặt tên kênh ntfy dài và khó đoán rồi đăng ký đúng tên kênh trên điện thoại. Có thể cấu hình `NTFY_TOKEN` nếu kênh yêu cầu xác thực. Thông báo được gửi khi ESP32 xác nhận lệnh servo. |
+| NC9 | Điền `GEMINI_API_KEY`. Chatbot dùng số đo và thời điểm đã nhận hoặc lịch sử truy vấn được; giao diện báo khi thiếu dữ liệu. |
 
-Để thử ntfy, lưu kênh mẫu rồi mở cửa sổ. Để thử email, lưu cấu hình và bấm Thử gửi email. Cả hai kết quả được ghi vào nhật ký giả lập. Để thử hết thời gian chờ, bật Thử mất phản hồi rồi gửi một lệnh LED hoặc cửa sổ.
+Có thể chạy tạm tài khoản cục bộ bằng `NC5_LOCAL_ACCOUNTS=1` trong lúc kiểm tra trên máy. Xóa cấu hình đó khi chuyển NC5 sang Atlas. Giữ `.env`, `.runtime` và `classroom.local.h` trên máy. Node-RED tạo lại flow từ mã nguồn trong `dashboard/` mỗi lần khởi động. Để giữ thay đổi làm bằng Editor, hãy export flow riêng trước khi khởi động lại.
+
+MQTT sử dụng `classroom/env/telemetry`, `classroom/sensing/telemetry`, `classroom/control/cmd`, `classroom/control/state`, `classroom/security/cmd`, `classroom/security/event` và `classroom/device/availability`. Lệnh điều khiển và phản hồi được đối chiếu bằng `commandId`.

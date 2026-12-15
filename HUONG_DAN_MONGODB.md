@@ -43,7 +43,9 @@ Nếu flow **Kiểm tra đọc MongoDB** đã có, bạn có thể dùng lại. 
 
 Nhấn **Deploy**, mở **Debug messages** rồi bấm nút bên trái node Inject. Kết quả là số bản ghi tài khoản. Dùng phép đếm để bản băm mật khẩu không xuất hiện trong Debug. Nếu có lỗi, kiểm tra username, mật khẩu, hostname và danh sách IP trước khi nối chức năng đăng nhập.
 
-## 5. Thử ghi và đọc lịch sử DHT22
+## 5. Thử ghi và đọc lịch sử
+
+Để chạy luồng NC1 hiện tại với DHT20, xem [hướng dẫn NC1](HUONG_DAN_NC1.md). Các bước dưới đây là một phép thử riêng qua Palette.
 
 Phần lịch sử của Quốc Việt có thể dùng một database phát triển riêng, ví dụ `smart_classroom_telemetry_dev`, với collection `dht22_readings`. Đây là tên đề xuất. Nhờ người quản lý Atlas tạo tài khoản riêng và cấp `readWrite` giới hạn trong database đó. Tạo **Connection** riêng trong Editor với database, username và mật khẩu được cấp.
 
