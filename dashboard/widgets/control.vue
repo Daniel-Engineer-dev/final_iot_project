@@ -9,9 +9,18 @@
         <article class="card">
           <div class="split"><h2>Đèn RGB</h2><span class="tag">{{ !s.led ? 'Chưa rõ' : s.led.on ? 'Đang bật' : 'Đang tắt' }}</span></div>
           <div v-if="s.led" class="row"><span :style="{display:'inline-block',width:'30px',height:'30px',borderRadius:'50%',background:s.led.on ? s.led.color : '#839697',opacity:s.led.on ? Math.max(.25,s.led.brightness/100) : 1}"></span>
-            <span class="muted">Đã áp dụng {{ s.led.color }} · {{ s.led.brightness }}%</span></div>
+            <span class="muted">Đã áp dụng {{ appliedLedColor }} · {{ s.led.brightness }}%</span></div>
           <form @submit.prevent="apply(true)">
-            <label>Màu đèn <input type="color" v-model="color" :disabled="busy('led')"></label>
+            <fieldset class="led-colors" :disabled="busy('led')">
+              <legend>Màu đèn</legend>
+              <div class="row">
+                <label v-for="option in ledColors" :key="option.value" class="led-color-choice" :class="{selected: color === option.value}">
+                  <input type="radio" name="led-color" v-model="color" :value="option.value">
+                  <span class="led-color-swatch" :style="{backgroundColor: option.value}" aria-hidden="true"></span>
+                  {{ option.label }}
+                </label>
+              </div>
+            </fieldset>
             <label>Độ sáng {{ brightness }}% <input type="range" v-model.number="brightness" min="0" max="100" :disabled="busy('led')"></label>
             <div class="row"><button :disabled="busy('led')" type="submit">Bật / áp dụng</button><button class="alt" :disabled="busy('led')" @click="apply(false)" type="button">Tắt đèn</button></div>
           </form>
@@ -44,17 +53,28 @@
 </template>
 <script>
 export default {
-  data() { return { /* session data */ color:'#23c6a6', brightness:60, channel:'', seededLed:false } },
+  data() {
+    const ledColors = [
+      { label: 'Đỏ', value: '#ff0000' },
+      { label: 'Xanh lá', value: '#00ff00' },
+      { label: 'Xanh dương', value: '#0000ff' }
+    ];
+    return { /* session data */ ledColors, color: ledColors[0].value, brightness: 60, channel: '', seededLed: false };
+  },
   computed: {
     s() { return this.msg?.payload || {} },
     canEdit() { return this.classroomUser?.role === 'operator'; },
+    appliedLedColor() {
+      const current = this.s.led?.color;
+      return this.ledColors.find(option => option.value === current)?.label || current;
+    },
     notifications() { return this.s.events?.filter(e=>e.kind==='ntfy').slice(0,5) || [] }
   },
   watch: {
     privateSettings(settings) { if (settings && !this.channel) this.channel = settings.ntfyTopic || ''; },
     s: { immediate:true, handler(value) {
       if (!this.seededLed && value.led) {
-        this.color = value.led.color;
+        if (this.ledColors.some(option => option.value === value.led.color)) this.color = value.led.color;
         this.brightness = value.led.brightness;
         this.seededLed = true;
       }

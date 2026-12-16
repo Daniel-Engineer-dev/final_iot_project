@@ -23,8 +23,14 @@
 .sc button:disabled{opacity:.45;cursor:not-allowed}
 .sc button:focus-visible,.sc a:focus-visible,.sc input:focus-visible,.sc select:focus-visible{outline:2px solid #0b8978;outline-offset:3px}
 .sc label{display:grid;gap:6px;font-size:14px;font-weight:650;min-width:0}
-.sc input:not([type=range]),.sc select{border:1px solid #a8c3c0;border-radius:8px;background:#fff;color:var(--sc-ink);padding:8px 10px;width:100%;min-height:37px}
-.sc input[type=color]{max-width:66px;padding:3px;background:#fff}
+.sc input:not([type=range],[type=radio]),.sc select{border:1px solid #a8c3c0;border-radius:8px;background:#fff;color:var(--sc-ink);padding:8px 10px;width:100%;min-height:37px}
+.sc .led-colors{border:0;margin:0;padding:0;min-width:0}
+.sc .led-colors legend{padding:0;margin-bottom:6px;font-size:14px;font-weight:650}
+.sc .led-color-choice{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 9px;border:1px solid #a8c3c0;border-radius:8px;cursor:pointer}
+.sc .led-color-choice.selected{border-color:var(--sc-accent);background:#e6f2ef}
+.sc .led-color-choice input{margin:0;accent-color:var(--sc-accent)}
+.sc .led-color-swatch{width:12px;height:12px;border:1px solid #0004;border-radius:50%;flex:none}
+.sc .led-colors:disabled .led-color-choice{opacity:.6;cursor:not-allowed}
 .sc input[type=range]{width:100%;accent-color:var(--sc-accent)}
 .sc form{display:grid;gap:11px}
 .sc .notice{padding:11px 13px;background:#e9f5f2;border-radius:10px;color:#00574e;font-size:14px}
