@@ -1,0 +1,214 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const asyncFs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { normalize, SENSING_TOPIC, SECURITY_TOPIC, AVAILABILITY_TOPIC, CONTROL_TOPIC } =
+  require('../dashboard/nc1/records.cjs');
+const { createArchive } = require('../dashboard/nc1/archive.cjs');
+const { createAlerts } = require('../dashboard/nc3/alerts.cjs');
+
+const deviceId = 'esp32-unit-test';
+const firstBoot = '0123456789abcdef';
+const nextBoot = 'fedcba9876543210';
+const read = file => fs.readFileSync(path.join(__dirname, '..', 'dashboard', file), 'utf8');
+const route = new Function('msg', 'global', 'node', read('nc1/route.js'));
+const classroom = new Function('msg', 'global', 'flow', 'node', 'Date', read('classroom.js'));
+const securityState = { armed: true, ready: true, motion: false, buzzer: false };
+
+function createHarness() {
+  const stored = new Map();
+  let now = Date.now();
+  const notifications = [];
+  class TestDate extends Date {
+    static now() { return now; }
+  }
+  const mocks = new Map([
+    ['nc1Normalize', msg => normalize(msg, new Date(now))],
+    ['nc3Alerts', { snapshot: () => ({}) }],
+    ['ntfySettings', { load: () => 'test-channel' }],
+    ['ntfyNotify', async (_channel, open) => notifications.push(open)]
+  ]);
+  const node = { status() {}, send() {} };
+  const handle = msg => classroom(msg, mocks, stored, node, TestDate);
+  const ingest = (topic, payload) => {
+    const routed = route({ topic, payload: { deviceId, ...payload } }, mocks, node);
+    return routed ? { output: handle(routed[0]), archived: routed[1] } : null;
+  };
+  return {
+    ingest, handle, notifications, advance: ms => { now += ms; }, time: () => now,
+    state: () => stored.get('classroom'),
+    action: payload => handle({ topic: 'classroom/action', payload })[1]
+  };
+}
+
+function securityFrame(seq, bootId, overrides = {}) {
+  return { ...securityState, seq, bootId, motionCount: 0, missedMotionCount: 0, ...overrides };
+}
+
+test('Sensing isolates invalid fields and keeps zero, null and the distance boundaries', () => {
+  const system = createHarness();
+  for (const distanceCm of [0, 1.9, 401]) {
+    const payload = { seq: 1, lightAdc: 2800, lightPercent: 68, distanceCm };
+    const { archived } = system.ingest(SENSING_TOPIC, payload);
+    assert.equal(archived.payload.lightAdc, 2800);
+    assert.equal(archived.payload.lightPercent, 68);
+    assert.equal(archived.payload.distanceCm, null);
+    assert.equal(system.state().distanceMeasurement.status, 'OUT_OF_RANGE');
+  }
+  for (const distanceCm of [2, 400]) {
+    const { archived } = system.ingest(SENSING_TOPIC, { seq: 2, lightAdc: 0, lightPercent: 101, distanceCm });
+    assert.equal(archived.payload.distanceCm, distanceCm);
+    assert.equal(archived.payload.lightAdc, 0);
+    assert.equal(archived.payload.lightPercent, null);
+  }
+  const { archived } = system.ingest(SENSING_TOPIC, { seq: 3, lightAdc: 'oops', lightPercent: 0, distanceCm: 20 });
+  assert.equal(archived.payload.lightAdc, null);
+  assert.equal(archived.payload.lightPercent, 0);
+  assert.equal(system.state().distanceMeasurement.value, 20);
+  const stuckEcho = system.ingest(SENSING_TOPIC, {
+    seq: 4, lightAdc: 2800, distanceCm: null, distanceStatus: 'HIGH_BEFORE_TRIGGER'
+  });
+  assert.equal(stuckEcho.archived.payload.distanceStatus, 'HIGH_BEFORE_TRIGGER');
+  assert.match(system.state().distanceMeasurement.error, /ECHO đã ở mức cao/);
+});
+
+test('Both pages show an unsuccessful attempt and keep its time separate from the last valid time', async () => {
+  const { compile, createSSRApp } = require('vue');
+  const { renderToString } = require('vue/server-renderer');
+  const system = createHarness();
+  system.advance(-10_000);
+  const validAt = system.time();
+  system.ingest(SENSING_TOPIC, { seq: 1, distanceCm: 20.5 });
+  system.advance(5_000);
+  const attemptAt = system.time();
+  const { output, archived } = system.ingest(SENSING_TOPIC, {
+    seq: 2, lightAdc: 2800, distanceCm: null, distanceStatus: 'NO_RISE', distanceEchoUs: 0, distanceAttempts: 3
+  });
+  assert.equal(archived.payload.distanceCm, null);
+  assert.equal(archived.payload.distanceEchoUs, 0);
+  assert.equal(archived.payload.distanceAttempts, 3);
+  assert.equal(system.state().distanceMeasurement.receivedAt, attemptAt);
+  assert.equal(system.state().distanceMeasurement.lastValidAt, validAt);
+  const displayTime = value => new Date(value).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+
+  for (const file of ['overview', 'security']) {
+    const raw = read(`widgets/${file}.vue`);
+    const component = new Function(raw.match(/<script>([\s\S]*?)<\/script>/)[1]
+      .replace('export default', 'return'))();
+    component.props = ['msg', 'actionError', 'classroomUser', 'requesting'];
+    component.render = compile(raw.match(/<template>([\s\S]*?)<\/template>/)[1]);
+    const html = await renderToString(createSSRApp(component, { msg: output[0] }));
+    assert.match(html, /—\s*<small>cm/);
+    assert.ok(html.includes('Không nhận được xung ECHO'));
+    assert.ok(html.includes('Thử lúc ' + displayTime(attemptAt)));
+    assert.ok(html.includes('Lần hợp lệ gần nhất lúc ' + displayTime(validAt)));
+  }
+});
+
+test('NC8 rejects malformed ACKs and waits for a fresh state after losing MQTT', () => {
+  const system = createHarness();
+  system.ingest(AVAILABILITY_TOPIC, { status: 'online', bootId: firstBoot, buildTime: 'Dec  6 2026 20:00:00' });
+  assert.equal(system.state().firmwareBuildTime, 'Dec  6 2026 20:00:00');
+  assert.equal(system.action({ action: 'arm', armed: true }), null);
+  system.ingest(SECURITY_TOPIC, securityFrame(1, firstBoot, { snapshot: true, armed: false }));
+  const { payload: command } = system.action({ action: 'arm', armed: true });
+  assert.equal(system.ingest(SECURITY_TOPIC, securityFrame(2, firstBoot, { commandId: command.commandId })), null);
+  assert.equal(system.ingest(SECURITY_TOPIC, securityFrame(2, firstBoot, { applied: true })), null);
+  assert.equal(system.ingest(SECURITY_TOPIC, securityFrame(2, firstBoot, { snapshot: true, commandId: command.commandId, applied: true })), null);
+  assert.equal(system.state().pending.security.id, command.commandId);
+  system.ingest(SECURITY_TOPIC, securityFrame(2, firstBoot, { commandId: 'wrong-id', applied: true }));
+  assert.equal(system.state().pending.security.id, command.commandId);
+  system.ingest(SECURITY_TOPIC, securityFrame(2, firstBoot, { commandId: command.commandId, applied: true }));
+  assert.equal(system.state().pending.security, undefined);
+
+  system.ingest(SECURITY_TOPIC, securityFrame(3, firstBoot, { motion: true, buzzer: true, motionCount: 1 }));
+  assert.equal(system.state().security.buzzer, true);
+  system.ingest(AVAILABILITY_TOPIC, { status: 'offline', bootId: firstBoot });
+  assert.equal(system.state().online, false);
+  assert.equal(system.state().securitySynced, false);
+  // An earlier delivery must not mark the ESP32 online or make the alarm current.
+  system.ingest(SECURITY_TOPIC, securityFrame(3, firstBoot, { snapshot: true, motion: true, buzzer: true, motionCount: 1 }));
+  assert.equal(system.state().online, false);
+  system.ingest(AVAILABILITY_TOPIC, { status: 'online', bootId: firstBoot });
+  assert.equal(system.action({ action: 'clearMotion' }), null);
+  system.ingest(SECURITY_TOPIC, securityFrame(4, firstBoot, { snapshot: true, motionCount: 1 }));
+  assert.equal(system.state().securitySynced, true);
+  assert.equal(system.state().security.buzzer, false);
+  system.ingest(SECURITY_TOPIC, securityFrame(5, firstBoot, { motion: true, buzzer: true, motionCount: 2 }));
+  const clear = system.action({ action: 'clearMotion' }).payload;
+  system.ingest(SECURITY_TOPIC, securityFrame(6, firstBoot, { commandId: clear.commandId, applied: true, motion: true, motionCount: 2 }));
+  assert.equal(system.state().security.motion, true);
+  assert.equal(system.state().security.buzzer, false);
+  system.advance(45_000);
+  assert.equal(system.action({ action: 'arm', armed: false }), null);
+});
+
+test('NC8 logs each recovered count once, including after a new ESP32 boot', async t => {
+  const system = createHarness();
+  system.ingest(AVAILABILITY_TOPIC, { status: 'online', bootId: firstBoot });
+  system.ingest(SECURITY_TOPIC, securityFrame(1, firstBoot, { snapshot: true }));
+  system.ingest(AVAILABILITY_TOPIC, { status: 'offline', bootId: firstBoot });
+  system.ingest(AVAILABILITY_TOPIC, { status: 'online', bootId: firstBoot });
+  const { archived: recovery } = system.ingest(SECURITY_TOPIC, securityFrame(2, firstBoot, {
+    snapshot: true, motionCount: 3, missedMotionCount: 3
+  }));
+  const retransmission = system.ingest(SECURITY_TOPIC, securityFrame(3, firstBoot, {
+    snapshot: true, motionCount: 3, missedMotionCount: 3
+  })).archived;
+  const log = () => system.state().events.filter(event => event.kind === 'pir');
+  assert.deepEqual(log().map(event => event.text), ['PIR ghi nhận 3 lần chuyển động khi mất kết nối MQTT.']);
+
+  const directory = await asyncFs.mkdtemp(path.join(os.tmpdir(), 'classroom-recovery-'));
+  t.after(() => asyncFs.rm(directory, { recursive: true, force: true }));
+  const archive = createArchive({ directory });
+  await Promise.all([archive.enqueue(recovery.payload), archive.enqueue(retransmission.payload)]);
+  assert.equal((await archive.flush()).pending, 1);
+  const reopened = createArchive({ directory });
+  await reopened.enqueue(retransmission.payload);
+  assert.equal((await reopened.flush()).pending, 1);
+
+  system.ingest(AVAILABILITY_TOPIC, { status: 'online', bootId: nextBoot });
+  assert.equal(system.state().securitySynced, false);
+  system.ingest(AVAILABILITY_TOPIC, { status: 'offline', bootId: firstBoot });
+  assert.equal(system.state().online, true);
+  system.ingest(SECURITY_TOPIC, securityFrame(4, firstBoot, { snapshot: true, motionCount: 4, missedMotionCount: 4 }));
+  assert.equal(system.state().securitySynced, false);
+  system.ingest(SECURITY_TOPIC, securityFrame(1, nextBoot, { snapshot: true, motionCount: 2, missedMotionCount: 2 }));
+  assert.equal(system.state().securitySynced, true);
+  assert.deepEqual(log().map(event => event.text), [
+    'PIR ghi nhận 2 lần chuyển động khi mất kết nối MQTT.',
+    'PIR ghi nhận 3 lần chuyển động khi mất kết nối MQTT.'
+  ]);
+});
+
+test('Servo sends the fixed angle and only notifies ntfy after a matching applied ACK', async () => {
+  const system = createHarness();
+  system.ingest(AVAILABILITY_TOPIC, { status: 'online' });
+  const first = system.action({ action: 'window', open: true }).payload;
+  assert.equal(first.angle, 50);
+  system.ingest(CONTROL_TOPIC, { commandId: first.commandId, device: 'window', applied: true, open: true, angle: 0 });
+  assert.equal(system.state().window, undefined);
+  const second = system.action({ action: 'window', open: false }).payload;
+  assert.equal(second.angle, 0);
+  const ack = { commandId: second.commandId, device: 'window', applied: true, open: false, angle: 0 };
+  system.ingest(CONTROL_TOPIC, ack);
+  system.ingest(CONTROL_TOPIC, ack);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(system.state().window.open, false);
+  assert.deepEqual(system.notifications, [false]);
+});
+
+test('NC3 rejects future timestamps before attempting SMTP delivery', async t => {
+  const directory = await asyncFs.mkdtemp(path.join(os.tmpdir(), 'classroom-alert-test-'));
+  t.after(() => asyncFs.rm(directory, { recursive: true, force: true }));
+  let sent = 0;
+  const alerts = createAlerts({ file: path.join(directory, 'alerts.json'), from: 'sender@example.test',
+    transport: { sendMail: async () => { sent++; return { accepted: ['receiver@example.test'] }; } } });
+  alerts.configure({ address: 'receiver@example.test', threshold: 20 });
+  await alerts.observe({ temperature: 30, receivedAt: Date.now() + 60_000 });
+  assert.equal(sent, 0);
+  await alerts.observe({ temperature: 30, receivedAt: Date.now() });
+  assert.equal(sent, 1);
+});

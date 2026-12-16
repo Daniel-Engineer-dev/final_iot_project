@@ -2,8 +2,17 @@ const now = Date.now();
 const payload = msg.payload || {};
 const alerts = global.get('nc3Alerts');
 const ntfySettings = global.get('ntfySettings');
+const SECURITY_MAX_AGE_MS = 45_000;
+const distanceErrors = {
+  HIGH_BEFORE_TRIGGER: 'ECHO đã ở mức cao trước khi kích đo',
+  NO_RISE: 'Không nhận được xung ECHO',
+  NO_FALL: 'Xung ECHO không kết thúc',
+  OUT_OF_RANGE: 'Ngoài dải 2–400 cm',
+  INVALID_READING: 'Số đo khoảng cách không hợp lệ'
+};
 const state = flow.get('classroom') || {
   online: false,
+  securitySynced: false,
   events: [],
   sequence: 0,
   messages: {},
@@ -29,6 +38,7 @@ const log = (kind, text) => {
 function setAvailability(online) {
   if (online !== state.online) log('connection', online ? 'ESP32 đã kết nối.' : 'Mất kết nối với ESP32.');
   state.online = online;
+  if (!online) state.securitySynced = false;
 }
 
 function expireCommands() {
@@ -70,14 +80,68 @@ function notifyWindow(open) {
   });
 }
 
+function acceptSecurity() {
+  const { armed, motion, buzzer, ready, receivedAt, bootId, seq, motionCount, missedMotionCount } = payload;
+  const pending = state.pending.security;
+  if (payload.commandId && (pending?.id !== payload.commandId || pending.deadline <= now || !state.online)) return;
+  if (state.bootId && bootId && state.bootId !== bootId) return;
+  if (!state.securitySynced && state.security && !payload.snapshot) return;
+
+  const previous = state.security;
+  const cursor = flow.get('classroomSecurityCursor');
+  const sameBoot = cursor?.bootId === bootId;
+  if (bootId) {
+    if (sameBoot && (seq <= cursor.seq || motionCount < cursor.motionCount ||
+        missedMotionCount < cursor.missedMotionCount)) return;
+    if (cursor && !sameBoot && !payload.snapshot) return;
+
+    const recovered = missedMotionCount - (sameBoot ? cursor.missedMotionCount : 0);
+    const detected = sameBoot ? motionCount - cursor.motionCount - recovered : 0;
+    if (recovered > 0) log('pir', 'PIR ghi nhận ' + recovered + ' lần chuyển động khi mất kết nối MQTT.');
+    if (detected > 0) log('pir', detected === 1 ? 'PIR phát hiện chuyển động.' :
+      'PIR phát hiện ' + detected + ' lần chuyển động.');
+    flow.set('classroomSecurityCursor', { bootId, seq, motionCount, missedMotionCount });
+  } else if (!payload.snapshot && armed && motion && !previous?.motion) {
+    log('pir', 'PIR phát hiện chuyển động.');
+  }
+
+  if (state.securitySynced && !payload.snapshot) {
+    if (armed !== (previous?.armed ?? false)) {
+      log('pir', armed ? 'Đã bật giám sát ngoài giờ.' : 'Đã tắt giám sát ngoài giờ.');
+    }
+    if (buzzer !== (previous?.buzzer ?? false)) log('pir', buzzer ? 'Còi cảnh báo đã bật.' : 'Còi cảnh báo đã tắt.');
+  }
+
+  state.lastSeen = receivedAt;
+  setAvailability(true);
+  expireCommands();
+  state.security = { armed, motion, buzzer, ready, receivedAt };
+  state.securitySynced = true;
+  if (payload.commandId) finish('security', payload, change => change.clear ? !buzzer : armed === change.armed);
+}
+
 function acceptReading() {
   if (state.deviceId && state.deviceId !== payload.deviceId) return;
   if (payload.retained) return;
   state.deviceId = payload.deviceId;
   if (payload.kind === 'availability') {
-    setAvailability(payload.status === 'online');
-    if (state.online) state.lastSeen = payload.receivedAt;
+    if (payload.status === 'online') {
+      if (state.bootId && state.bootId !== payload.bootId) {
+        setAvailability(false);
+        expireCommands();
+      }
+      state.bootId = payload.bootId;
+      state.firmwareBuildTime = payload.buildTime;
+      state.lastSeen = payload.receivedAt;
+      setAvailability(true);
+    } else if (!state.bootId || !payload.bootId || state.bootId === payload.bootId) {
+      setAvailability(false);
+    }
     expireCommands();
+    return;
+  }
+  if (payload.kind === 'security') {
+    acceptSecurity();
     return;
   }
 
@@ -91,9 +155,18 @@ function acceptReading() {
       break;
     case 'sensing':
       if (payload.lightAdc !== undefined || payload.lightPercent !== undefined) {
-        state.lightMeasurement = { adc: payload.lightAdc, percent: payload.lightPercent, receivedAt };
+        state.lightMeasurement = { adc: payload.lightAdc, percent: payload.lightPercent,
+          calibrated: payload.lightCalibrated, receivedAt };
       }
-      if (payload.distanceCm !== undefined) state.distanceMeasurement = { value: payload.distanceCm, receivedAt };
+      if (payload.distanceCm !== undefined) {
+        const previous = state.distanceMeasurement;
+        const validAt = Number.isFinite(previous?.value) ? previous.receivedAt : previous?.lastValidAt;
+        state.distanceMeasurement = {
+          value: payload.distanceCm, receivedAt, lastValidAt: payload.distanceCm === null ? validAt : receivedAt,
+          status: payload.distanceStatus, error: distanceErrors[payload.distanceStatus],
+          echoUs: payload.distanceEchoUs, attempts: payload.distanceAttempts
+        };
+      }
       break;
     case 'control': {
       const { device, applied, on, color, brightness, open, angle } = payload;
@@ -101,32 +174,24 @@ function acceptReading() {
       if (!payload.snapshot && state.pending[device]?.id !== payload.commandId) break;
       if (device === 'led') {
         const confirmed = typeof on === 'boolean' && typeof color === 'string' && Number.isInteger(brightness);
-        if (applied && confirmed) state.led = { on, color, brightness, receivedAt };
-        if (finish(device, payload, change => confirmed && on === change.on && (!on ||
+        if (payload.snapshot) {
+          if (applied && confirmed) state.led = { on, color, brightness, receivedAt };
+        } else if (finish(device, payload, change => confirmed && on === change.on && (!on ||
             (color === change.color && brightness === change.brightness)))) {
+          state.led = { on, color, brightness, receivedAt };
           log('control', on ? 'Đã bật đèn RGB.' : 'Đã tắt đèn RGB.');
         }
       } else {
         const confirmed = typeof open === 'boolean';
-        if (applied && confirmed) state.window = { open, angle, receivedAt };
-        if (finish(device, payload, change => confirmed && open === change.open)) {
+        if (payload.snapshot) {
+          if (applied && confirmed) state.window = { open, angle, receivedAt };
+        } else if (finish(device, payload, change => confirmed && open === change.open &&
+            (angle === undefined || angle === change.angle))) {
+          state.window = { open, angle, receivedAt };
           log('control', open ? 'ESP32 đã áp dụng lệnh mở cửa sổ.' : 'ESP32 đã áp dụng lệnh đóng cửa sổ.');
           notifyWindow(open);
         }
       }
-      break;
-    }
-    case 'security': {
-      if (payload.commandId && state.pending.security?.id !== payload.commandId) break;
-      const previous = state.security;
-      const { armed, motion, buzzer, ready } = payload;
-      state.security = { armed, motion, buzzer, ready, receivedAt };
-      if (armed !== (previous?.armed ?? false)) {
-        log('pir', armed ? 'Đã bật giám sát ngoài giờ.' : 'Đã tắt giám sát ngoài giờ.');
-      }
-      if (armed && motion && !previous?.motion) log('pir', 'PIR phát hiện chuyển động.');
-      if (buzzer !== (previous?.buzzer ?? false)) log('pir', buzzer ? 'Còi cảnh báo đã bật.' : 'Còi cảnh báo đã tắt.');
-      finish('security', payload, change => change.clear ? !buzzer : armed === change.armed);
       break;
     }
   }
@@ -140,6 +205,10 @@ function sendCommand(device, change) {
   }
   if (!state.online) {
     report(device, 'ESP32 đang ngoại tuyến.');
+    return null;
+  }
+  if (device === 'security' && (!state.securitySynced || now - state.security.receivedAt >= SECURITY_MAX_AGE_MS)) {
+    report(device, 'Đang chờ ESP32 cập nhật trạng thái giám sát.');
     return null;
   }
 
@@ -166,7 +235,7 @@ function handleAction() {
       break;
     }
     case 'window':
-      if (typeof payload.open === 'boolean') return sendCommand('window', { open: payload.open });
+      if (typeof payload.open === 'boolean') return sendCommand('window', { open: payload.open, angle: payload.open ? 50 : 0 });
       break;
     case 'arm':
       if (typeof payload.armed === 'boolean') return sendCommand('security', { armed: payload.armed });

@@ -10,6 +10,9 @@ const isId = value => typeof value === 'string' && /^[a-z0-9_-]{1,48}$/i.test(va
 const isSeq = value => Number.isSafeInteger(value) && value >= 0;
 const isBoolean = value => typeof value === 'boolean';
 const isError = value => typeof value === 'string' && /^[a-z0-9_-]{1,48}$/i.test(value);
+const isBootId = value => typeof value === 'string' && /^[a-f0-9]{16}$/.test(value);
+const isCounter = value => Number.isInteger(value) && inRange(value, 0, 0xffffffff);
+const distanceFailures = new Set(['HIGH_BEFORE_TRIGGER', 'NO_RISE', 'NO_FALL', 'OUT_OF_RANGE', 'INVALID_READING']);
 
 function normalize(msg, recordedAt = new Date()) {
   const { topic, payload, retain } = msg;
@@ -33,24 +36,39 @@ function normalize(msg, recordedAt = new Date()) {
       if (![lightAdc, lightPercent, distanceCm].some(value => value !== undefined)) return null;
       const record = { ...base, kind: 'sensing' };
       if (lightAdc !== undefined) {
-        if (lightAdc !== null && (!Number.isInteger(lightAdc) || !inRange(lightAdc, 0, 4095))) return null;
-        record.lightAdc = lightAdc;
+        record.lightAdc = Number.isInteger(lightAdc) && inRange(lightAdc, 0, 4095) ? lightAdc : null;
       }
       if (lightPercent !== undefined) {
-        if (lightPercent !== null && !inRange(lightPercent, 0, 100)) return null;
-        record.lightPercent = lightPercent;
+        record.lightPercent = inRange(lightPercent, 0, 100) ? lightPercent : null;
+      }
+      if ((Number.isFinite(record.lightAdc) || Number.isFinite(record.lightPercent)) && isBoolean(payload.lightCalibrated)) {
+        record.lightCalibrated = payload.lightCalibrated;
       }
       if (distanceCm !== undefined) {
-        if (distanceCm !== null && !inRange(distanceCm, 0, 400)) return null;
-        record.distanceCm = distanceCm;
+        record.distanceCm = inRange(distanceCm, 2, 400) ? distanceCm : null;
+        if (record.distanceCm !== null) {
+          if (payload.distanceStatus === 'OK') record.distanceStatus = 'OK';
+        } else if (distanceCm !== null) {
+          record.distanceStatus = Number.isFinite(distanceCm) ? 'OUT_OF_RANGE' : 'INVALID_READING';
+        } else if (distanceFailures.has(payload.distanceStatus)) {
+          record.distanceStatus = payload.distanceStatus;
+        }
+        if (isSeq(payload.distanceEchoUs)) record.distanceEchoUs = payload.distanceEchoUs;
+        if (Number.isInteger(payload.distanceAttempts) && inRange(payload.distanceAttempts, 1, 3)) {
+          record.distanceAttempts = payload.distanceAttempts;
+        }
       }
       return record;
     }
     case CONTROL_TOPIC: {
       const { commandId, device, applied, error } = payload;
       if (!isId(commandId) || !['led', 'window'].includes(device) || !isBoolean(applied)) return null;
+      if (payload.snapshot !== undefined && !isBoolean(payload.snapshot)) return null;
+      if (error !== undefined && (applied || !isError(error))) return null;
+      if (payload.snapshot === true && commandId !== 'sync-' + device) return null;
+      if (payload.snapshot !== true && commandId === 'sync-' + device) return null;
       const record = { ...base, kind: 'control', commandId, device, applied };
-      if (isError(error)) record.error = error;
+      if (error !== undefined) record.error = error;
       if (device === 'led') {
         if (isBoolean(payload.on)) record.on = payload.on;
         if (typeof payload.color === 'string' && /^#[0-9a-f]{6}$/i.test(payload.color)) {
@@ -59,28 +77,47 @@ function normalize(msg, recordedAt = new Date()) {
         if (Number.isInteger(payload.brightness) && inRange(payload.brightness, 0, 100)) {
           record.brightness = payload.brightness;
         }
+        if (applied && (record.on === undefined || record.color === undefined || record.brightness === undefined)) return null;
       } else {
         if (isBoolean(payload.open)) record.open = payload.open;
         if (Number.isInteger(payload.angle) && inRange(payload.angle, 0, 180)) record.angle = payload.angle;
+        if (applied && (record.open === undefined || (payload.angle !== undefined && record.angle === undefined))) return null;
       }
       return record;
     }
     case SECURITY_TOPIC: {
-      const { armed, motion, buzzer } = payload;
+      const { armed, motion, buzzer, ready, commandId, applied, error, bootId, motionCount, missedMotionCount } = payload;
       if (![armed, motion, buzzer].every(isBoolean)) return null;
+      if (payload.snapshot !== undefined && !isBoolean(payload.snapshot)) return null;
       const record = { ...base, kind: 'security', armed, motion, buzzer };
-      if (isBoolean(payload.ready)) record.ready = payload.ready;
-      if (isId(payload.commandId) && isBoolean(payload.applied)) {
-        record.commandId = payload.commandId;
-        record.applied = payload.applied;
-        if (isError(payload.error)) record.error = payload.error;
+      if (ready !== undefined) {
+        if (!isBoolean(ready)) return null;
+        record.ready = ready;
       }
+      if ([commandId, applied, error].some(value => value !== undefined)) {
+        if (payload.snapshot === true || !isId(commandId) || !isBoolean(applied) ||
+            (error !== undefined && (applied || !isError(error)))) return null;
+        Object.assign(record, { commandId, applied });
+        if (error !== undefined) record.error = error;
+      }
+      if ([bootId, motionCount, missedMotionCount].some(value => value !== undefined)) {
+        if (!isBootId(bootId) || !isSeq(seq) || !isCounter(motionCount) ||
+            !isCounter(missedMotionCount) || missedMotionCount > motionCount) return null;
+        Object.assign(record, { bootId, motionCount, missedMotionCount });
+      }
+      if (payload.snapshot === true) record.snapshot = true;
       return record;
     }
     case AVAILABILITY_TOPIC: {
-      const { status } = payload;
+      const { status, bootId, buildTime } = payload;
       if (!['online', 'offline'].includes(status)) return null;
-      return { ...base, kind: 'availability', status };
+      if (bootId !== undefined && !isBootId(bootId)) return null;
+      const record = { ...base, kind: 'availability', status };
+      if (bootId !== undefined) record.bootId = bootId;
+      if (typeof buildTime === 'string' && /^[A-Z][a-z]{2} [ 0-9][0-9] \d{4} \d{2}:\d{2}:\d{2}$/.test(buildTime)) {
+        record.buildTime = buildTime;
+      }
+      return record;
     }
     default:
       return null;

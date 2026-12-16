@@ -70,8 +70,9 @@ function createAlerts({ file, from, transport }) {
 
   async function observe(sample) {
     const { temperature, receivedAt } = sample;
+    const age = Date.now() - receivedAt;
     if (!Number.isFinite(temperature) || !Number.isFinite(receivedAt) ||
-        Date.now() - receivedAt >= 15000 || !state.address) return;
+        age < 0 || age >= 15000 || !state.address) return;
 
     const { address, threshold } = state;
     if (automaticSend) {

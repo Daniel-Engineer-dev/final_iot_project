@@ -13,7 +13,13 @@
           <time :datetime="new Date(metric.receivedAt).toISOString()">{{ clock(metric.receivedAt) }}</time>
           <span v-if="metric.adc !== undefined"> · ADC {{ metric.adc }}</span>
         </p>
+        <p v-else-if="metric.key === 'distance' && metric.receivedAt">
+          {{ metric.error || 'Không đọc được số đo' }} · Thử lúc {{ clock(metric.receivedAt) }}
+        </p>
         <p v-else>{{ metric.receivedAt ? 'Không đọc được số đo' : 'Chưa có số đo' }}</p>
+        <p v-if="metric.lastValidAt && !Number.isFinite(metric.value)" class="muted">
+          Lần hợp lệ gần nhất lúc {{ clock(metric.lastValidAt) }}
+        </p>
       </article>
     </section>
     <section class="grid">
@@ -21,7 +27,7 @@
         <div class="split"><h2>Thiết bị trong phòng</h2><span class="tag" :class="{off:!s.online}">{{ s.online ? 'Trực tuyến' : 'Ngoại tuyến' }}</span></div>
         <div class="split"><span>Đèn RGB</span><span class="tag">{{ !s.led ? 'Chưa rõ' : s.led.on ? 'Bật · ' + s.led.brightness + '%' : 'Tắt' }}</span></div>
         <div class="split"><span>Cửa sổ SG90</span><span class="tag">{{ !s.window ? 'Chưa rõ' : s.window.open ? 'Lệnh mở đã áp dụng' : 'Lệnh đóng đã áp dụng' }}</span></div>
-        <div class="split"><span>Giám sát ngoài giờ</span><span class="tag">{{ !s.security ? 'Chưa rõ' : s.security.armed ? 'Bật' : 'Tắt' }}</span></div>
+        <div class="split"><span>Giám sát ngoài giờ</span><span class="tag">{{ securityStatus }}</span></div>
         <div><a class="action alt" href="/dashboard/dieu-khien">Mở trang điều khiển</a></div>
       </article>
       <article class="card">
@@ -38,6 +44,11 @@
 export default {
   computed: {
     s() { return this.msg?.payload || {} },
+    securityStatus() {
+      if (!this.s.online) return 'Mất kết nối';
+      if (!this.s.securitySynced || !this.s.security || Date.now() - this.s.security.receivedAt >= 45_000) return 'Đang đồng bộ';
+      return this.s.security.armed ? 'Bật' : 'Tắt';
+    },
     metrics() {
       const { cb1, lightMeasurement, distanceMeasurement, online } = this.s;
       const stale = at => !online || Date.now() - at >= 15_000;
@@ -53,7 +64,8 @@ export default {
           adc: usePercent && Number.isFinite(lightMeasurement?.adc) ? lightMeasurement.adc : undefined,
           receivedAt: lightAt, stale: stale(lightAt) },
         { key: 'distance', name: 'Khoảng cách', unit: 'cm', value: distanceMeasurement?.value,
-          receivedAt: distanceAt, stale: stale(distanceAt) }
+          receivedAt: distanceAt, stale: stale(distanceAt), lastValidAt: distanceMeasurement?.lastValidAt,
+          error: distanceMeasurement?.error }
       ]
     }
   },

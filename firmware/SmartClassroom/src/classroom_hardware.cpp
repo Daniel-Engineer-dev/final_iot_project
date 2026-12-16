@@ -2,6 +2,7 @@
 
 #include <Wire.h>
 #include <cmath>
+#include "classroom_config.h"
 #include "MKE_I2C_DHT20/MKE_I2C_DHT20.h"
 
 namespace {
@@ -19,9 +20,19 @@ constexpr uint8_t SERVO_PIN = 18;
 
 constexpr bool RGB_COMMON_ANODE = false;
 constexpr bool BUZZER_ACTIVE_HIGH = true;
-// Endpoints of the ADC scale. Replace with measured dark/bright endpoints when calibrated.
+constexpr int ADC_MAX = 4095;
+#if defined(CLASSROOM_LIGHT_DARK_ADC) && defined(CLASSROOM_LIGHT_BRIGHT_ADC)
+constexpr int LIGHT_DARK_ADC = CLASSROOM_LIGHT_DARK_ADC;
+constexpr int LIGHT_BRIGHT_ADC = CLASSROOM_LIGHT_BRIGHT_ADC;
+constexpr bool LIGHT_CALIBRATED = LIGHT_DARK_ADC >= 0 && LIGHT_DARK_ADC <= ADC_MAX &&
+    LIGHT_BRIGHT_ADC >= 0 && LIGHT_BRIGHT_ADC <= ADC_MAX && LIGHT_DARK_ADC != LIGHT_BRIGHT_ADC;
+#else
 constexpr int LIGHT_DARK_ADC = 0;
-constexpr int LIGHT_BRIGHT_ADC = 4095;
+constexpr int LIGHT_BRIGHT_ADC = ADC_MAX;
+constexpr bool LIGHT_CALIBRATED = false;
+#endif
+
+constexpr uint32_t ECHO_TIMEOUT_US = 26000;
 
 constexpr uint8_t RGB_BITS = 8;
 constexpr uint8_t SERVO_BITS = 14;
@@ -115,17 +126,47 @@ int readLightAdc() {
 }
 
 int lightPercent(int raw) {
-  const long percent = map(raw, LIGHT_DARK_ADC, LIGHT_BRIGHT_ADC, 0, 100);
+  const int dark = LIGHT_CALIBRATED ? LIGHT_DARK_ADC : 0;
+  const int bright = LIGHT_CALIBRATED ? LIGHT_BRIGHT_ADC : ADC_MAX;
+  const long percent = map(raw, dark, bright, 0, 100);
   return constrain(percent, 0L, 100L);
 }
 
-float readDistanceCm() {
+bool isLightCalibrated() {
+  return LIGHT_CALIBRATED;
+}
+
+DistanceReading readDistance() {
+  if (digitalRead(ECHO_PIN) == HIGH) return {DistanceStatus::HIGH_BEFORE_TRIGGER, 0, NAN};
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
   digitalWrite(TRIG_PIN, HIGH);
   delayMicroseconds(10);
   digitalWrite(TRIG_PIN, LOW);
-  const unsigned long echoUs = pulseIn(ECHO_PIN, HIGH, 26000);
+
+  const uint32_t triggerEndedAt = micros();
+  while (digitalRead(ECHO_PIN) == LOW) {
+    if (micros() - triggerEndedAt >= ECHO_TIMEOUT_US) return {DistanceStatus::NO_RISE, 0, NAN};
+  }
+  const uint32_t riseAt = micros();
+  while (digitalRead(ECHO_PIN) == HIGH) {
+    if (micros() - triggerEndedAt >= ECHO_TIMEOUT_US) return {DistanceStatus::NO_FALL, 0, NAN};
+  }
+  const uint32_t echoUs = micros() - riseAt;
   const float distance = echoUs * 0.01715f;
-  return distance >= 2 && distance <= 400 ? distance : NAN;
+  if (distance < 2 || distance > 400) return {DistanceStatus::OUT_OF_RANGE, echoUs, NAN};
+  return {DistanceStatus::OK, echoUs, distance};
+}
+
+const char *distanceStatusName(DistanceStatus status) {
+  switch (status) {
+    case DistanceStatus::HIGH_BEFORE_TRIGGER: return "HIGH_BEFORE_TRIGGER";
+    case DistanceStatus::NO_RISE: return "NO_RISE";
+    case DistanceStatus::NO_FALL: return "NO_FALL";
+    case DistanceStatus::OUT_OF_RANGE: return "OUT_OF_RANGE";
+    case DistanceStatus::OK: return "OK";
+  }
+  return "OUT_OF_RANGE";
 }
 
 bool beginEnvironmentSample() {

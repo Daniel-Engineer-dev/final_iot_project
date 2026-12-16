@@ -15,6 +15,20 @@ struct SecurityState {
   bool ready = false;
 };
 
+enum class DistanceStatus {
+  HIGH_BEFORE_TRIGGER,
+  NO_RISE,
+  NO_FALL,
+  OUT_OF_RANGE,
+  OK
+};
+
+struct DistanceReading {
+  DistanceStatus status;
+  uint32_t echoUs;
+  float cm;
+};
+
 void startHardware();
 bool writeRgb(const LightState &state);
 bool writeWindow(bool open);
@@ -25,7 +39,9 @@ bool writeBuzzer(bool on);
 bool pirDetected();
 int readLightAdc();
 int lightPercent(int raw);
-float readDistanceCm();
+bool isLightCalibrated();
+DistanceReading readDistance();
+const char *distanceStatusName(DistanceStatus status);
 bool beginEnvironmentSample();
 bool environmentSamplePending();
 bool readEnvironment(float &temperature, float &humidity);

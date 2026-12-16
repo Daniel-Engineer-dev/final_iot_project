@@ -13,5 +13,7 @@ const overview = {
   payload: { ...reading, receivedAt: recordedAt.getTime(), retained: Boolean(retainedAvailability), snapshot }
 };
 const noMeasurement = record.kind === 'environment' && record.temperature === null;
-const archive = retainedAvailability || snapshot || noMeasurement ? null : { topic: record.topic, payload: record };
+const recoveredMotion = snapshot && record.kind === 'security' && record.missedMotionCount > 0;
+const archive = retainedAvailability || (snapshot && !recoveredMotion) || noMeasurement
+  ? null : { topic: record.topic, payload: record };
 return [overview, archive];

@@ -1,4 +1,4 @@
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { MongoClient } = require('mongodb');
@@ -8,6 +8,15 @@ const { historyResponse } = require('../nc2/history.cjs');
 const MAX_PENDING = 2000;
 const BATCH_SIZE = 25;
 const FILE_PATTERN = /^\d{13}-[0-9a-f-]{36}\.json$/;
+
+function recoveredMotionId(record) {
+  if (record.kind !== 'security' || !record.snapshot || !record.bootId || !record.missedMotionCount) return null;
+  const digest = createHash('sha256')
+    .update(JSON.stringify([record.deviceId, record.bootId, record.missedMotionCount]))
+    .digest('hex');
+  return [digest.slice(0, 8), digest.slice(8, 12), digest.slice(12, 16),
+    digest.slice(16, 20), digest.slice(20, 32)].join('-');
+}
 
 function createArchive({ uri, database, directory }) {
   const pending = new Set();
@@ -52,9 +61,11 @@ function createArchive({ uri, database, directory }) {
 
   async function enqueue(record) {
     await initialize();
+    const recoveredId = recoveredMotionId(record);
+    if (recoveredId && [...pending].some(name => name.endsWith(`-${recoveredId}.json`))) return;
     if (pending.size >= MAX_PENDING) throw new Error('queue-full');
 
-    const document = { ...record, _id: randomUUID() };
+    const document = { ...record, _id: recoveredId || randomUUID() };
     const name = `${Date.now()}-${document._id}.json`;
     const target = path.join(directory, name);
     const partial = `${target}.tmp`;
@@ -98,8 +109,9 @@ function createArchive({ uri, database, directory }) {
         continue;
       }
 
+      let result;
       try {
-        const result = await collection.updateOne({ _id: record._id }, { $setOnInsert: record },
+        result = await collection.updateOne({ _id: record._id }, { $setOnInsert: record },
           { upsert: true, writeConcern: { w: 'majority' } });
         if (!result.acknowledged) throw new Error('unacknowledged');
       } catch (error) {
@@ -109,8 +121,10 @@ function createArchive({ uri, database, directory }) {
 
       await fs.unlink(file);
       pending.delete(name);
-      saved++;
-      lastSavedAt = new Date().toISOString();
+      if (result.upsertedCount) {
+        saved++;
+        lastSavedAt = new Date().toISOString();
+      }
       databaseError = null;
     }
     return snapshot();

@@ -4,14 +4,11 @@
 #include <cmath>
 #include <cstring>
 #include <cJSON.h>
+#include <esp_random.h>
+#include <esp_system.h>
 #include <mqtt_client.h>
+#include "classroom_config.h"
 #include "classroom_hardware.h"
-
-#if __has_include("../classroom.local.h")
-#include "../classroom.local.h"
-#else
-#include "../classroom.example.h"
-#endif
 
 namespace {
 constexpr char ENV_TOPIC[] = "classroom/env/telemetry";
@@ -21,13 +18,18 @@ constexpr char SECURITY_TOPIC[] = "classroom/security/event";
 constexpr char AVAILABILITY_TOPIC[] = "classroom/device/availability";
 constexpr char CONTROL_COMMAND_TOPIC[] = "classroom/control/cmd";
 constexpr char SECURITY_COMMAND_TOPIC[] = "classroom/security/cmd";
+constexpr esp_mqtt_topic_t COMMAND_SUBSCRIPTIONS[] = {{CONTROL_COMMAND_TOPIC, 1}, {SECURITY_COMMAND_TOPIC, 1}};
+constexpr size_t COMMAND_SUBSCRIPTION_COUNT = sizeof(COMMAND_SUBSCRIPTIONS) / sizeof(COMMAND_SUBSCRIPTIONS[0]);
 
 constexpr uint32_t SAMPLE_INTERVAL_MS = 5000;
 constexpr uint32_t SNAPSHOT_INTERVAL_MS = 30000;
+constexpr uint32_t SUBSCRIPTION_RETRY_MS = 5000;
+constexpr uint32_t SNAPSHOT_RETRY_MS = 1000;
 constexpr uint32_t PIR_WARMUP_MS = 60000;
 constexpr uint32_t BUZZER_ON_MS = 1500;
 constexpr size_t COMMAND_BUFFER = 256;
-constexpr size_t RESPONSE_BUFFER = 256;
+constexpr size_t RESPONSE_BUFFER = 320;
+constexpr char BUILD_TIME[] = __DATE__ " " __TIME__;
 
 struct CommandMessage {
   bool security;
@@ -42,8 +44,11 @@ struct SavedResponse {
 
 QueueHandle_t commands;
 esp_mqtt_client_handle_t mqttClient;
+std::atomic<bool> brokerConnected{false};
 std::atomic<bool> mqttConnected{false};
 std::atomic<bool> mqttSync{false};
+std::atomic<uint32_t> lastSubscriptionAttemptAt{0};
+int commandSubscriptionId = -1;
 LightState light;
 SecurityState security;
 bool windowOpen = false;
@@ -54,11 +59,15 @@ bool wifiWasConnected = false;
 uint32_t startedAt;
 uint32_t lastSampleAt;
 uint32_t lastSnapshotAt;
+uint32_t lastSnapshotAttemptAt;
 uint32_t lastMqttStartAt;
 uint32_t buzzerStartedAt;
 uint32_t sequence;
+uint32_t motionCount;
+uint32_t missedMotionCount;
 char deviceId[32];
-char offlineStatus[80];
+char bootId[17];
+char offlineStatus[160];
 SavedResponse recentCommands[16]{};
 size_t responseIndex;
 
@@ -67,7 +76,7 @@ const char *jsonBool(bool value) {
 }
 
 bool queueJson(const char *topic, const char *payload, bool retain = false) {
-  if (!mqttConnected) return false;
+  if (!wifiWasConnected || !mqttConnected) return false;
   const int result = esp_mqtt_client_enqueue(mqttClient, topic, payload, strlen(payload), 1, retain, true);
   if (result >= 0) return true;
   Serial.printf("Khong gui duoc MQTT %s, ma %d.\n", topic, result);
@@ -80,7 +89,7 @@ bool topicMatches(const esp_mqtt_event_t &event, const char *topic) {
 }
 
 void receiveMqttData(const esp_mqtt_event_t &event) {
-  if (!commands || event.retain || event.current_data_offset != 0 ||
+  if (!mqttConnected || !commands || event.retain || event.current_data_offset != 0 ||
       event.data_len <= 0 || event.data_len != event.total_data_len ||
       event.data_len >= static_cast<int>(COMMAND_BUFFER) || memchr(event.data, '\0', event.data_len)) return;
 
@@ -91,24 +100,49 @@ void receiveMqttData(const esp_mqtt_event_t &event) {
   if (xQueueSend(commands, &message, 0) != pdTRUE) Serial.println("Hang doi lenh MQTT da day.");
 }
 
+void subscribeCommands(esp_mqtt_client_handle_t client) {
+  lastSubscriptionAttemptAt = millis();
+  commandSubscriptionId = esp_mqtt_client_subscribe_multiple(client, COMMAND_SUBSCRIPTIONS, COMMAND_SUBSCRIPTION_COUNT);
+  if (commandSubscriptionId < 0) Serial.println("Chua gui duoc SUBSCRIBE, se thu lai.");
+}
+
+void acceptCommandSubscriptions(const esp_mqtt_event_t &event) {
+  if (!brokerConnected || commandSubscriptionId < 0 || event.msg_id != commandSubscriptionId) return;
+  commandSubscriptionId = -1;
+  if (!event.data || event.data_len != static_cast<int>(COMMAND_SUBSCRIPTION_COUNT) ||
+      event.data[0] != 1 || event.data[1] != 1) {
+    Serial.println("Broker chua xac nhan QoS 1 cho hai topic dieu khien, se thu lai.");
+    return;
+  }
+  mqttSync = true;
+  mqttConnected = true;
+  Serial.println("MQTT da xac nhan hai topic dieu khien.");
+}
+
 void onMqttEvent(void *, esp_event_base_t, int32_t id, void *data) {
+  const auto &event = *static_cast<esp_mqtt_event_t *>(data);
   switch (id) {
     case MQTT_EVENT_CONNECTED:
-      if (esp_mqtt_client_subscribe(mqttClient, CONTROL_COMMAND_TOPIC, 1) < 0 ||
-          esp_mqtt_client_subscribe(mqttClient, SECURITY_COMMAND_TOPIC, 1) < 0) {
-        Serial.println("Khong the dang ky topic dieu khien MQTT.");
-        return;
-      }
-      mqttConnected = true;
-      mqttSync = true;
-      Serial.println("MQTT da ket noi.");
+      mqttConnected = false;
+      subscribeCommands(event.client);
+      brokerConnected = true;
+      return;
+    case MQTT_EVENT_SUBSCRIBED:
+      acceptCommandSubscriptions(event);
+      return;
+    case MQTT_USER_EVENT:
+      if (brokerConnected && !mqttConnected) subscribeCommands(event.client);
       return;
     case MQTT_EVENT_DISCONNECTED:
+      brokerConnected = false;
       mqttConnected = false;
+      mqttSync = false;
+      commandSubscriptionId = -1;
+      if (commands) xQueueReset(commands);
       Serial.println("MQTT mat ket noi, se tu thu lai.");
       return;
     case MQTT_EVENT_DATA:
-      receiveMqttData(*static_cast<esp_mqtt_event_t *>(data));
+      receiveMqttData(event);
       return;
     case MQTT_EVENT_ERROR:
       Serial.println("Loi ket noi MQTT. Kiem tra broker va xac thuc.");
@@ -166,6 +200,14 @@ void updateNetwork(uint32_t now) {
     lastMqttStartAt = now;
     startMqtt();
   }
+  const uint32_t attemptedAt = lastSubscriptionAttemptAt;
+  if (wifiConnected && brokerConnected && !mqttConnected && millis() - attemptedAt >= SUBSCRIPTION_RETRY_MS) {
+    lastSubscriptionAttemptAt = millis();
+    esp_mqtt_event_t event{};
+    event.event_id = MQTT_USER_EVENT;
+    event.client = mqttClient;
+    esp_mqtt_dispatch_custom_event(mqttClient, &event);
+  }
 }
 
 void makeControlResponse(char *out, const char *id, bool window, const char *error = nullptr, bool snapshot = false) {
@@ -197,15 +239,15 @@ void makeSecurityResponse(char *out, const char *id = nullptr, const char *error
     strlcpy(commandFields, ",\"snapshot\":true", sizeof(commandFields));
   }
   snprintf(out, RESPONSE_BUFFER,
-      "{\"deviceId\":\"%s\",\"seq\":%lu,\"armed\":%s,\"motion\":%s,\"buzzer\":%s,\"ready\":%s%s}",
-      deviceId, static_cast<unsigned long>(sequence++), jsonBool(security.armed), jsonBool(security.motion),
-      jsonBool(security.buzzer), jsonBool(security.ready), commandFields);
+      "{\"deviceId\":\"%s\",\"seq\":%lu,\"bootId\":\"%s\",\"armed\":%s,\"motion\":%s,\"buzzer\":%s,\"ready\":%s,"
+      "\"motionCount\":%lu,\"missedMotionCount\":%lu%s}",
+      deviceId, static_cast<unsigned long>(sequence++), bootId, jsonBool(security.armed), jsonBool(security.motion),
+      jsonBool(security.buzzer), jsonBool(security.ready), static_cast<unsigned long>(motionCount),
+      static_cast<unsigned long>(missedMotionCount), commandFields);
 }
 
-void clearAlarm() {
-  security.motion = false;
+void silenceBuzzer() {
   if (security.buzzer) security.buzzer = writeBuzzer(false);
-  previousPir = pirDetected();
 }
 
 void applySecurity(cJSON *command, char *response, const char *id) {
@@ -213,12 +255,13 @@ void applySecurity(cJSON *command, char *response, const char *id) {
   const auto *clear = cJSON_GetObjectItemCaseSensitive(command, "clear");
   if (cJSON_IsBool(armed) && !clear) {
     if (security.armed != cJSON_IsTrue(armed)) {
-      clearAlarm();
+      silenceBuzzer();
       security.armed = cJSON_IsTrue(armed);
-      if (security.armed) previousPir = false;
+      security.motion = false;
+      previousPir = false;
     }
   } else if (cJSON_IsTrue(clear) && !armed) {
-    clearAlarm();
+    silenceBuzzer();
   } else {
     makeSecurityResponse(response, id, "invalid-command");
     return;
@@ -261,9 +304,19 @@ const char *applyLed(cJSON *command) {
 
 const char *applyWindow(cJSON *command) {
   const auto *open = cJSON_GetObjectItemCaseSensitive(command, "open");
-  if (!cJSON_IsBool(open)) return "invalid-command";
-  if (!writeWindow(cJSON_IsTrue(open))) return "pwm-error";
-  windowOpen = cJSON_IsTrue(open);
+  const auto *angle = cJSON_GetObjectItemCaseSensitive(command, "angle");
+  if ((!open && !angle) || (open && !cJSON_IsBool(open))) return "invalid-command";
+  bool targetOpen = cJSON_IsTrue(open);
+  if (angle) {
+    if (!cJSON_IsNumber(angle)) return "invalid-command";
+    const double value = cJSON_GetNumberValue(angle);
+    if (value != windowAngle(false) && value != windowAngle(true)) return "invalid-command";
+    const bool angleOpen = value == windowAngle(true);
+    if (open && targetOpen != angleOpen) return "invalid-command";
+    targetOpen = angleOpen;
+  }
+  if (!writeWindow(targetOpen)) return "pwm-error";
+  windowOpen = targetOpen;
   return nullptr;
 }
 
@@ -318,38 +371,42 @@ void handleCommand(const CommandMessage &message) {
 
 void updateSecurity(uint32_t now) {
   const SecurityState old = security;
+  bool motionStarted = false;
   if (!security.ready && now - startedAt >= PIR_WARMUP_MS) security.ready = true;
   if (security.armed && security.ready) {
     const bool active = pirDetected();
-    if (active && !previousPir) {
+    motionStarted = active && !previousPir;
+    if (motionStarted) {
+      if (motionCount < UINT32_MAX) ++motionCount;
       security.buzzer = writeBuzzer(true);
       buzzerStartedAt = now;
-      security.motion = true;
-    } else if (!active) {
-      security.motion = false;
     }
+    security.motion = active;
     previousPir = active;
   }
-  if (security.buzzer && now - buzzerStartedAt >= BUZZER_ON_MS) security.buzzer = writeBuzzer(false);
+  if (security.buzzer && now - buzzerStartedAt >= BUZZER_ON_MS) silenceBuzzer();
   if (security.motion == old.motion && security.buzzer == old.buzzer && security.ready == old.ready) return;
 
   char payload[RESPONSE_BUFFER];
   makeSecurityResponse(payload);
+  if ((mqttSync || !queueJson(SECURITY_TOPIC, payload)) && motionStarted && missedMotionCount < motionCount) {
+    ++missedMotionCount;
+    makeSecurityResponse(payload);
+  }
   Serial.printf("PIR: %s\n", payload);
-  queueJson(SECURITY_TOPIC, payload);
 }
 
-void publishSnapshots(uint32_t now) {
+bool publishSnapshots() {
   char payload[RESPONSE_BUFFER];
-  snprintf(payload, sizeof(payload), "{\"deviceId\":\"%s\",\"status\":\"online\"}", deviceId);
-  queueJson(AVAILABILITY_TOPIC, payload, true);
+  snprintf(payload, sizeof(payload), "{\"deviceId\":\"%s\",\"status\":\"online\",\"bootId\":\"%s\",\"buildTime\":\"%s\"}",
+      deviceId, bootId, BUILD_TIME);
+  if (!queueJson(AVAILABILITY_TOPIC, payload, true)) return false;
   makeControlResponse(payload, "sync-led", false, rgbAvailable() ? nullptr : "pwm-error", true);
-  queueJson(CONTROL_TOPIC, payload);
+  if (!queueJson(CONTROL_TOPIC, payload)) return false;
   makeControlResponse(payload, "sync-window", true, servoAvailable() ? nullptr : "pwm-error", true);
-  queueJson(CONTROL_TOPIC, payload);
+  if (!queueJson(CONTROL_TOPIC, payload)) return false;
   makeSecurityResponse(payload, nullptr, nullptr, true);
-  queueJson(SECURITY_TOPIC, payload);
-  lastSnapshotAt = now;
+  return queueJson(SECURITY_TOPIC, payload);
 }
 
 void publishEnvironment(float temperature, float humidity) {
@@ -361,7 +418,7 @@ void publishEnvironment(float temperature, float humidity) {
   snprintf(payload, sizeof(payload), "{\"deviceId\":\"%s\",\"seq\":%lu,%s}",
       deviceId, static_cast<unsigned long>(sequence++), values);
   Serial.printf("DHT20: %s\n", payload);
-  queueJson(ENV_TOPIC, payload);
+  if (!mqttSync) queueJson(ENV_TOPIC, payload);
 }
 
 void updateMeasurements(uint32_t now) {
@@ -387,17 +444,23 @@ void updateMeasurements(uint32_t now) {
 
   if (samplingSensing && (distanceAttempts == 0 || now - distanceAttemptAt >= distanceSpacingMs)) {
     distanceAttemptAt = millis();
-    const float distanceCm = readDistanceCm();
+    const DistanceReading reading = readDistance();
     ++distanceAttempts;
-    if (std::isfinite(distanceCm) || distanceAttempts >= maxDistanceAttempts) {
+    const char *status = distanceStatusName(reading.status);
+    Serial.printf("HC-SR04: lan %u/%u, %s, echo %lu us\n", static_cast<unsigned int>(distanceAttempts),
+        static_cast<unsigned int>(maxDistanceAttempts), status, static_cast<unsigned long>(reading.echoUs));
+    if (reading.status == DistanceStatus::OK || distanceAttempts >= maxDistanceAttempts) {
       char distance[16] = "null";
-      if (std::isfinite(distanceCm)) snprintf(distance, sizeof(distance), "%.1f", distanceCm);
-      char payload[192];
+      if (reading.status == DistanceStatus::OK) snprintf(distance, sizeof(distance), "%.1f", reading.cm);
+      char payload[RESPONSE_BUFFER];
       snprintf(payload, sizeof(payload),
-          "{\"deviceId\":\"%s\",\"seq\":%lu,\"lightAdc\":%d,\"lightPercent\":%d,\"distanceCm\":%s}",
-          deviceId, static_cast<unsigned long>(sequence++), pendingLight, lightPercent(pendingLight), distance);
+          "{\"deviceId\":\"%s\",\"seq\":%lu,\"lightAdc\":%d,\"lightPercent\":%d,\"lightCalibrated\":%s,"
+          "\"distanceCm\":%s,\"distanceStatus\":\"%s\",\"distanceEchoUs\":%lu,\"distanceAttempts\":%u}",
+          deviceId, static_cast<unsigned long>(sequence++), pendingLight, lightPercent(pendingLight),
+          jsonBool(isLightCalibrated()), distance, status, static_cast<unsigned long>(reading.echoUs),
+          static_cast<unsigned int>(distanceAttempts));
       Serial.printf("Cam bien: %s\n", payload);
-      queueJson(SENSING_TOPIC, payload);
+      if (!mqttSync) queueJson(SENSING_TOPIC, payload);
       samplingSensing = false;
     }
   }
@@ -420,11 +483,17 @@ void startClassroom() {
   startedAt = millis();
   startHardware();
   commands = xQueueCreate(8, sizeof(CommandMessage));
+  Serial.printf("SmartClassroom build %s, reset %d, hieu chuan anh sang %s\n", BUILD_TIME,
+      static_cast<int>(esp_reset_reason()), isLightCalibrated() ? "co" : "chua");
 
   const uint64_t mac = ESP.getEfuseMac();
   snprintf(deviceId, sizeof(deviceId), "nhom07-esp32-%04lX%08lX",
       static_cast<unsigned long>((mac >> 32) & 0xffffULL), static_cast<unsigned long>(mac & 0xffffffffULL));
-  snprintf(offlineStatus, sizeof(offlineStatus), "{\"deviceId\":\"%s\",\"status\":\"offline\"}", deviceId);
+  const unsigned long bootHigh = esp_random();
+  const unsigned long bootLow = esp_random();
+  snprintf(bootId, sizeof(bootId), "%08lx%08lx", bootHigh, bootLow);
+  snprintf(offlineStatus, sizeof(offlineStatus), "{\"deviceId\":\"%s\",\"status\":\"offline\",\"bootId\":\"%s\",\"buildTime\":\"%s\"}",
+      deviceId, bootId, BUILD_TIME);
 
   wifiConfigured = commands && WIFI_SSID[0] && MQTT_HOST[0] && MQTT_PASSWORD[0];
   if (wifiConfigured) {
@@ -441,9 +510,15 @@ void updateClassroom() {
   const uint32_t now = millis();
   updateNetwork(now);
   CommandMessage message;
-  if (commands && xQueueReceive(commands, &message, 0) == pdTRUE) handleCommand(message);
+  if (commands && wifiWasConnected && mqttConnected && !mqttSync &&
+      xQueueReceive(commands, &message, 0) == pdTRUE && mqttConnected) handleCommand(message);
   updateSecurity(now);
-  if (mqttConnected && (mqttSync.exchange(false) || now - lastSnapshotAt >= SNAPSHOT_INTERVAL_MS)) publishSnapshots(now);
+  if (mqttConnected && now - lastSnapshotAttemptAt >= SNAPSHOT_RETRY_MS &&
+      (mqttSync.exchange(false) || now - lastSnapshotAt >= SNAPSHOT_INTERVAL_MS)) {
+    lastSnapshotAttemptAt = now;
+    if (publishSnapshots()) lastSnapshotAt = now;
+    else mqttSync = true;
+  }
   updateMeasurements(now);
   delay(5);
 }
