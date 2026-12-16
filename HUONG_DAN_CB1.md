@@ -15,7 +15,7 @@ Giữ hai dây tín hiệu như lúc chạy sketch test DHT20. Rút USB trước
 
 ## 2. Chạy broker và Node-RED
 
-Mở PowerShell trong thư mục `final_iot_project`. Sau khi pull trên máy khác, chạy `npm.cmd ci` để cài đúng phiên bản thư viện.
+Mở PowerShell trong thư mục `final_iot_project`. Cài Eclipse Mosquitto và chạy `npm.cmd ci` để cài đúng phiên bản thư viện. Xem [README](README.md) để khai báo đường dẫn Mosquitto nếu cài ngoài vị trí mặc định.
 
 **Terminal 1:** Chạy broker MQTT. Dùng `ipconfig` để xem `IPv4 Address` ở mục Wi-Fi. Thay IP ví dụ bằng IP máy đang chạy broker. ESP32 và máy chạy broker cần ở cùng mạng nội bộ có thể liên lạc. ESP32 dùng Wi-Fi 2,4 GHz.
 
