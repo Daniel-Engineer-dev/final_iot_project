@@ -1,5 +1,5 @@
 const express = require('express');
-const { dayStart } = require('../nc2/history.cjs');
+const { dayStart, EVENING_START_HOUR } = require('../nc2/history.cjs');
 
 const sensorFreshnessMs = 15000;
 const deviceFreshnessMs = 45000;
@@ -28,6 +28,8 @@ const statistics = [
 ];
 const historyTerms = /lịch sử|hôm (?:nay|qua|kia)|ngày\s*(?:\d|mai|kia)|tuần|tháng|năm (?:nay|ngoái|trước)|(?:giờ|phút|ngày|tiếng)\s+(?:qua|trước|gần đây)|gần đây|vừa qua/u;
 const currentTerms = /hiện tại|hiện giờ|hiện thời|bây giờ|ngay lúc này/u;
+const eveningTerms = /tối (?:hôm )?(?:qua|nay)/u;
+const otherPeriods = /(?:đêm|chiều|trưa|(?<!ánh )sáng) (?:hôm )?(?:qua|nay)/u;
 const clockTerms = /(?:lúc|vào)\s+\d{1,2}(?::\d{2}|\s*(?:giờ|h\b))/u;
 const datesPattern = /\b(?:\d{1,4}[-./]\d{1,2}[-./]\d{1,4}|\d{1,2}\/\d{1,2})\b/gu;
 const dateFormat = new Intl.DateTimeFormat('vi-VN', {
@@ -46,8 +48,15 @@ function isoInputDate(text) {
 }
 
 function historyRange(question, now, inputDates) {
-  if (clockTerms.test(question) || /ngày (?:mai|kia)/u.test(question)) return null;
+  if (clockTerms.test(question) || otherPeriods.test(question) || /ngày (?:mai|kia)/u.test(question)) return null;
   const day = isoDate(now);
+  const evening = question.match(eveningTerms);
+  if (evening) {
+    const rest = question.replace(eveningTerms, '').replace(/lịch sử/gu, '');
+    if (inputDates.length || eveningTerms.test(rest) || historyTerms.test(rest)) return null;
+    const date = evening[0].endsWith('qua') ? isoDate(now - dayMs) : day;
+    return { from: date, to: date, period: 'evening' };
+  }
   if (inputDates.length) {
     const needsTwoDates = /\btừ\s+(?:ngày\s+)?\d|(?:đến|tới)\s+(?:ngày|\d|$)/u.test(question);
     if (inputDates.length > 2 || (inputDates.length === 1 && needsTwoDates) || /hôm (?:nay|qua|kia)/u.test(question)) return null;
@@ -128,7 +137,8 @@ function historySummary(history) {
   const { metric, from, to, count, unit } = history;
   const dateRange = from === to ? `ngày ${formatDate(from)}` : `từ ${formatDate(from)} đến ${formatDate(to)}`;
   const labels = { min: 'Thấp nhất', max: 'Cao nhất', mean: 'Trung bình' };
-  const evidence = [`${metrics[metric].name} ${dateRange} có ${count} mẫu.`];
+  const hours = history.period === 'evening' ? ` (${EVENING_START_HOUR}:00–24:00)` : '';
+  const evidence = [`${metrics[metric].name} ${dateRange}${hours} có ${count} mẫu.`];
   for (const name of Object.keys(labels)) {
     if (!Number.isFinite(history[name])) continue;
     const at = history[`${name}At`];
@@ -205,11 +215,15 @@ function mountChat(app, { auth, getState, archive, apiKey, model = defaultModel,
     const normalized = question.normalize('NFC').toLocaleLowerCase('vi');
     const inputDates = Array.from(normalized.matchAll(datesPattern), match => match[0]);
     const selectedStats = statistics.filter(([, pattern]) => pattern.test(normalized)).map(([name]) => name);
-    const queriesHistory = selectedStats.length > 0 || (!currentTerms.test(normalized) &&
-      (inputDates.length > 0 || historyTerms.test(normalized) || clockTerms.test(normalized)));
+    const live = currentTerms.test(normalized);
+    const dated = inputDates.length > 0 || eveningTerms.test(normalized) || otherPeriods.test(normalized) ||
+      clockTerms.test(normalized) || historyTerms.test(normalized.replace(/hôm nay/gu, ''));
+    const comparesToday = /so (?:với|sánh)|chênh lệch/u.test(normalized) && /hôm nay/u.test(normalized);
+    const queriesHistory = selectedStats.length > 0 || dated || comparesToday || (!live && historyTerms.test(normalized));
+    const compare = live && queriesHistory;
     const requested = requestedReadings(normalized, queriesHistory);
-    const state = queriesHistory ? undefined : getState();
-    const readings = queriesHistory ? {} : contextFor(state, now, requested);
+    const state = !queriesHistory || compare ? getState() : undefined;
+    const readings = contextFor(state, now, requested);
     let history;
     if (queriesHistory) {
       const candidates = Array.from(requested).filter(metric => Object.hasOwn(metrics, metric));
@@ -219,23 +233,25 @@ function mountChat(app, { auth, getState, archive, apiKey, model = defaultModel,
       const metric = candidates[0];
       const range = historyRange(normalized, now, inputDates);
       if (!range) return localReply('Bạn muốn xem ngày nào? Hãy nhập ngày hoặc khoảng ngày theo DD/MM/YYYY hoặc YYYY-MM-DD.');
-      const { from, to } = range;
       if (!takeSlot(req.classroomUser.username, now)) return rateLimited();
       let result;
       try {
-        result = await archive.history({ metric, from, to });
+        result = await archive.history({ metric, ...range });
       } catch {
         result = { statusCode: 503 };
       }
       if (result.statusCode === 400) {
         return localReply('Khoảng ngày chưa hợp lệ. Hãy nhập theo dạng DD/MM/YYYY hoặc YYYY-MM-DD.');
       }
-      if (result.statusCode !== 200) {
-        return localReply('Chưa truy vấn được lịch sử trên MongoDB. Bạn có thể thử lại sau.');
+      if (result.statusCode !== 200 || !result.payload.count) {
+        const message = result.statusCode !== 200
+          ? 'Chưa truy vấn được lịch sử trên MongoDB. Bạn có thể thử lại sau.'
+          : `${metrics[metric].name} chưa có mẫu lưu trong khoảng ngày đã chọn.`;
+        const present = compare ? currentSummary(readings, requested, state) : [];
+        return localReply([message, ...present].join(' '));
       }
       const { count } = result.payload;
-      if (!count) return localReply(`${metrics[metric].name} chưa có mẫu lưu trong khoảng ngày đã chọn.`);
-      history = { metric, from, to, count, unit: metrics[metric].unit };
+      history = { metric, ...range, count, unit: metrics[metric].unit };
       for (const stat of selectedStats.length ? selectedStats : ['min', 'max', 'mean']) {
         history[stat] = result.payload[stat];
         if (stat !== 'mean') history[`${stat}At`] = result.payload[`${stat}At`];
@@ -244,15 +260,16 @@ function mountChat(app, { auth, getState, archive, apiKey, model = defaultModel,
       return localReply('Bạn muốn hỏi số đo nào hoặc trạng thái thiết bị nào trong phòng học?');
     }
 
-    const evidence = history ? historySummary(history) : currentSummary(readings, requested, state);
+    const evidence = history ? historySummary(history) : [];
+    if (!history || compare) evidence.push(...currentSummary(readings, requested, state));
     const answer = evidence.join(' ');
-    if (!history && !Object.keys(readings).length) return localReply(answer);
+    if ((!history || compare) && !Object.keys(readings).length) return localReply(answer);
     if (!key) return localReply(answer, 'Gemini chưa được cấu hình.');
-    if (!history && (state?.online !== true || (requested.has('security') && state.securitySynced === false))) {
+    if ((!history || compare) && (state?.online !== true || (requested.has('security') && state.securitySynced === false))) {
       return localReply(answer);
     }
     if (!history && !takeSlot(req.classroomUser.username, now)) return rateLimited();
-    const context = history ? null : { online: state?.online === true, requested: [...requested], readings };
+    const context = history && !compare ? null : { online: state?.online === true, requested: [...requested], readings };
     try {
       const reply = await generate({ key, model: modelName, question, context, history, fetcher });
       res.json({ answer: reply, provider: 'Gemini', evidence });

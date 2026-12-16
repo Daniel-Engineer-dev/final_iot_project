@@ -1,6 +1,7 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
 const MAX_POINTS = 360;
+const EVENING_START_HOUR = 18;
 const metrics = {
   temperature: { kind: 'environment', min: -40, max: 80 },
   humidity: { kind: 'environment', min: 0, max: 100 },
@@ -32,13 +33,17 @@ async function historyResponse(collection, query = {}) {
   if (typeof metric !== 'string' || !Object.hasOwn(metrics, metric)) {
     return { statusCode: 400, payload: { error: 'Hãy chọn một loại số đo hợp lệ.' } };
   }
-  const start = dayStart(from);
+  const firstDay = dayStart(from);
   const lastDay = dayStart(to);
-  if (!Number.isFinite(start) || !Number.isFinite(lastDay) || start > lastDay) {
+  const evening = query.period === 'evening';
+  if (!Number.isFinite(firstDay) || !Number.isFinite(lastDay) || firstDay > lastDay ||
+      (query.period !== undefined && (!evening || from !== to))) {
     return { statusCode: 400, payload: { error: 'Khoảng ngày không hợp lệ. Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.' } };
   }
   if (!collection) return { statusCode: 503, payload: { error: 'Node-RED chưa cấu hình được MongoDB cho lịch sử.' } };
 
+  // Limit the source records before computing either raw or grouped extrema.
+  const start = firstDay + (evening ? EVENING_START_HOUR * 3600000 : 0);
   const end = lastDay + DAY_MS;
   const { kind, min, max } = metrics[metric];
   const filter = { kind, recordedAt: { $gte: new Date(start), $lt: new Date(end) },
@@ -93,4 +98,4 @@ async function historyResponse(collection, query = {}) {
   }
 }
 
-module.exports = { dayStart, historyResponse };
+module.exports = { dayStart, historyResponse, EVENING_START_HOUR };

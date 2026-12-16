@@ -130,6 +130,69 @@ test('NC9 parses Vietnam calendar days, date ranges and exact extrema', async t 
   ]);
 });
 
+test('NC9 uses only the previous evening in Vietnam, even across a year boundary', async t => {
+  const now = Date.parse('2026-12-31T17:01:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const times = ['10:59:59', '11:00:00', '16:59:59', '17:00:00'];
+  const rows = times.map((time, index) => ({
+    recordedAt: new Date('2026-12-31T' + time + 'Z'), temperature: [41, 22, 28, 44][index]
+  }));
+  const collection = {
+    find({ recordedAt }) {
+      assert.equal(recordedAt.$gte.toISOString(), '2026-12-31T11:00:00.000Z');
+      assert.equal(recordedAt.$lt.toISOString(), '2026-12-31T17:00:00.000Z');
+      return cursor(rows.filter(row => row.recordedAt >= recordedAt.$gte && row.recordedAt < recordedAt.$lt));
+    }
+  };
+  const chat = await testChat(t, {
+    getState: () => ({ online: true, cb1: { temperature: 44, receivedAt: now } }),
+    archive: { history: query => historyResponse(collection, query) }
+  });
+  for (const [user, question] of [
+    ['first', 'Nhiệt độ tối qua?'], ['second', 'Nhiệt độ cao nhất tối hôm qua?'],
+    ['third', 'Lịch sử nhiệt độ tối qua?']
+  ]) {
+    const { answer } = await chat(question, user);
+    assert.match(answer, /31\/12\/2026/u);
+    assert.match(answer, /18:00.*24:00/u);
+    assert.match(answer, /28 °C.*23:59:59/u);
+    assert.doesNotMatch(answer, /44 °C|41 °C/u);
+  }
+});
+
+test('NC9 keeps both sides of live versus historical questions and reports missing history', async t => {
+  const now = Date.parse('2026-12-16T03:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const chat = await testChat(t, {
+    getState: () => ({ online: true, cb1: { temperature: 27.5, receivedAt: now } }),
+    archive: { async history({ from }) {
+      assert.equal(from, '2026-12-15');
+      return { statusCode: 200, payload: { count: 2, mean: 22.5 } };
+    } }
+  });
+  const { answer } = await chat('Nhiệt độ hôm qua so với hiện tại?');
+  assert.match(answer, /22,5 °C/u);
+  assert.match(answer, /27,5 °C/u);
+  assert.match(answer, /15\/12\/2026/u);
+  const empty = await testChat(t, {
+    getState: () => ({ online: true, cb1: { temperature: 27.5, receivedAt: now } }),
+    archive: { async history() { return { statusCode: 200, payload: { count: 0 } }; } }
+  });
+  const missing = await empty('Nhiệt độ cao nhất tối qua?');
+  assert.match(missing.answer, /chưa có mẫu/u);
+  assert.doesNotMatch(missing.answer, /27,5/u);
+  const mixed = await empty('So với tối qua, nhiệt độ hiện tại thế nào?', 'mixed');
+  assert.match(mixed.answer, /chưa có mẫu/u);
+  assert.match(mixed.answer, /27,5 °C/u);
+  const unavailable = await testChat(t, {
+    getState: () => ({ online: true, cb1: { temperature: 27.5, receivedAt: now } }),
+    archive: { async history() { throw new Error('offline'); } }
+  });
+  const partial = await unavailable('So với tối qua, nhiệt độ hiện tại thế nào?');
+  assert.match(partial.answer, /Chưa truy vấn được lịch sử/u);
+  assert.match(partial.answer, /27,5 °C/u);
+});
+
 test('NC9 does not spend the query interval on clarifications or unrelated input', async t => {
   let queried = 0;
   let generated = 0;
