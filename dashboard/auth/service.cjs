@@ -209,11 +209,12 @@ function createAuth({ uri, database = 'smart_classroom', directory, operatorUser
         jsonError(res, 503, unavailable);
       }
     };
-    app.get('/dang-nhap', (req, res) => {
+    app.get('/dang-nhap', (req, res, next) => {
       res.set('Cache-Control', 'no-store');
       if (sessionFor(req)) return res.redirect(dashboardHome);
       res.set('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-        .sendFile(path.join(__dirname, 'login.html'));
+        .type('html');
+      next();
     });
     for (const file of ['login.js', 'login.css']) {
       app.get(`/auth-assets/${file}`, (_req, res) => res.sendFile(path.join(__dirname, file)));
