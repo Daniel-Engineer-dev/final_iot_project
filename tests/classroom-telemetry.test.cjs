@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const asyncFs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { normalize, SENSING_TOPIC, SECURITY_TOPIC, AVAILABILITY_TOPIC, CONTROL_TOPIC } =
+const { normalize, ENV_TOPIC, SENSING_TOPIC, SECURITY_TOPIC, AVAILABILITY_TOPIC, CONTROL_TOPIC } =
   require('../dashboard/nc1/records.cjs');
 const { createArchive } = require('../dashboard/nc1/archive.cjs');
 const { createAlerts } = require('../dashboard/nc3/alerts.cjs');
@@ -13,12 +13,13 @@ const deviceId = 'esp32-unit-test';
 const firstBoot = '0123456789abcdef';
 const nextBoot = 'fedcba9876543210';
 const read = file => fs.readFileSync(path.join(__dirname, '..', 'dashboard', file), 'utf8');
-const route = new Function('msg', 'global', 'node', read('nc1/route.js'));
+const route = new Function('msg', 'global', 'node', 'context', read('nc1/route.js'));
 const classroom = new Function('msg', 'global', 'flow', 'node', 'Date', read('classroom.js'));
 const securityState = { armed: true, ready: true, motion: false, buzzer: false };
 
 function createHarness() {
   const stored = new Map();
+  const context = new Map();
   let now = Date.now();
   const notifications = [];
   class TestDate extends Date {
@@ -33,8 +34,8 @@ function createHarness() {
   const node = { status() {}, send() {} };
   const handle = msg => classroom(msg, mocks, stored, node, TestDate);
   const ingest = (topic, payload) => {
-    const routed = route({ topic, payload: { deviceId, ...payload } }, mocks, node);
-    return routed ? { output: handle(routed[0]), archived: routed[1] } : null;
+    const routed = route({ topic, payload: { deviceId, ...payload } }, mocks, node, context);
+    return routed ? { output: routed[0] && handle(routed[0]), archived: routed[1] } : null;
   };
   return {
     ingest, handle, notifications, advance: ms => { now += ms; }, time: () => now,
@@ -46,6 +47,37 @@ function createHarness() {
 function securityFrame(seq, bootId, overrides = {}) {
   return { ...securityState, seq, bootId, motionCount: 0, missedMotionCount: 0, ...overrides };
 }
+
+test('QoS 1 retries preserve the first receipt and a reboot can reuse sequence numbers', async t => {
+  const system = createHarness();
+  const directory = await asyncFs.mkdtemp(path.join(os.tmpdir(), 'classroom-retry-'));
+  t.after(() => asyncFs.rm(directory, { recursive: true, force: true }));
+  const archive = createArchive({ directory });
+  const frame = { seq: 7, bootId: firstBoot, temperature: 27, humidity: 53 };
+  const first = system.ingest(ENV_TOPIC, frame);
+  const at = system.state().cb1.receivedAt;
+  system.advance(5000);
+  const retry = system.ingest(ENV_TOPIC, frame);
+  assert.equal(system.state().cb1.receivedAt, at);
+  assert.equal(retry.output, null);
+  await Promise.all([archive.enqueue(first.archived.payload), archive.enqueue(retry.archived.payload)]);
+  const reopened = createArchive({ directory });
+  await reopened.enqueue(retry.archived.payload);
+  assert.equal((await reopened.flush()).pending, 1);
+  const light = { seq: 8, bootId: firstBoot, lightAdc: 2600 };
+  await reopened.enqueue(system.ingest(SENSING_TOPIC, light).archived.payload);
+  const older = system.ingest(SENSING_TOPIC, { ...light, seq: 6, lightAdc: 100 });
+  assert.equal(system.state().lightMeasurement.adc, 2600);
+  await reopened.enqueue(older.archived.payload);
+  const next = system.ingest(ENV_TOPIC, { ...frame, bootId: nextBoot, temperature: 28 });
+  assert.equal(system.state().cb1.temperature, 28);
+  assert.equal(system.ingest(ENV_TOPIC, frame).output, null);
+  assert.equal(system.state().cb1.temperature, 28);
+  assert.equal(system.ingest(SENSING_TOPIC, { ...light, seq: 10 }).output, null);
+  await reopened.enqueue(next.archived.payload);
+  assert.equal((await reopened.flush()).pending, 4);
+  assert.equal(system.ingest(ENV_TOPIC, { ...frame, bootId: 'invalid' }), null);
+});
 
 test('Sensing isolates invalid fields and keeps zero, null and the distance boundaries', () => {
   const system = createHarness();

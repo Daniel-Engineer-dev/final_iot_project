@@ -22,6 +22,8 @@ constexpr esp_mqtt_topic_t COMMAND_SUBSCRIPTIONS[] = {{CONTROL_COMMAND_TOPIC, 1}
 constexpr size_t COMMAND_SUBSCRIPTION_COUNT = sizeof(COMMAND_SUBSCRIPTIONS) / sizeof(COMMAND_SUBSCRIPTIONS[0]);
 
 constexpr uint32_t SAMPLE_INTERVAL_MS = 5000;
+constexpr uint32_t WIFI_RETRY_MS = 15000;
+constexpr uint32_t WIFI_LEASE_TIMEOUT_MS = 45000;
 constexpr uint32_t SNAPSHOT_INTERVAL_MS = 30000;
 constexpr uint32_t SUBSCRIPTION_RETRY_MS = 5000;
 constexpr uint32_t SNAPSHOT_RETRY_MS = 1000;
@@ -56,6 +58,8 @@ bool previousPir = false;
 bool samplingDht = false;
 bool wifiConfigured = false;
 bool wifiWasConnected = false;
+std::atomic<uint8_t> wifiDisconnectReason{0};
+uint32_t lastWifiAttemptAt;
 uint32_t startedAt;
 uint32_t lastSampleAt;
 uint32_t lastSnapshotAt;
@@ -166,6 +170,8 @@ void startMqtt() {
   config.session.last_will.qos = 1;
   config.session.last_will.retain = true;
   config.session.keepalive = 15;
+  // Allow delayed PUBACKs on a shared LAN before resending a QoS 1 frame.
+  config.session.message_retransmit_timeout = 10000;
   config.network.reconnect_timeout_ms = 5000;
   config.network.timeout_ms = 1500;
   config.buffer.size = 1024;
@@ -185,16 +191,32 @@ void startMqtt() {
 
 void updateNetwork(uint32_t now) {
   if (!wifiConfigured) return;
-  const bool wifiConnected = WiFi.status() == WL_CONNECTED;
+  const bool wifiConnected = WiFi.isConnected();
   if (wifiConnected != wifiWasConnected) {
     if (wifiConnected) {
+      wifiDisconnectReason = 0;
       Serial.print("Wi-Fi da ket noi. IP ESP32: ");
       Serial.println(WiFi.localIP());
       lastMqttStartAt = now - SAMPLE_INTERVAL_MS;
     } else {
+      lastWifiAttemptAt = now;
       Serial.println("Wi-Fi mat ket noi, se tu thu lai.");
     }
     wifiWasConnected = wifiConnected;
+  }
+  // Some association failures stop automatic retries before the first IP lease.
+  // An associated station can also stall waiting for DHCP. Keep sampling during both waits.
+  const uint32_t retryAfter = WiFi.STA.connected() ? WIFI_LEASE_TIMEOUT_MS : WIFI_RETRY_MS;
+  if (!wifiConnected && now - lastWifiAttemptAt >= retryAfter) {
+    lastWifiAttemptAt = now;
+    const uint8_t reason = wifiDisconnectReason.exchange(0);
+    if (reason) {
+      Serial.printf("Wi-Fi disconnected: %u (%s). Retrying.\n", static_cast<unsigned>(reason),
+          WiFi.STA.disconnectReasonName(static_cast<wifi_err_reason_t>(reason)));
+    } else {
+      Serial.println("Wi-Fi connection timed out. Retrying.");
+    }
+    if (!WiFi.reconnect()) Serial.println("Wi-Fi retry could not start.");
   }
   if (wifiConnected && !mqttClient && now - lastMqttStartAt >= SAMPLE_INTERVAL_MS) {
     lastMqttStartAt = now;
@@ -414,9 +436,9 @@ void publishEnvironment(float temperature, float humidity) {
   if (std::isfinite(temperature) && std::isfinite(humidity)) {
     snprintf(values, sizeof(values), "\"temperature\":%.1f,\"humidity\":%.1f", temperature, humidity);
   }
-  char payload[144];
-  snprintf(payload, sizeof(payload), "{\"deviceId\":\"%s\",\"seq\":%lu,%s}",
-      deviceId, static_cast<unsigned long>(sequence++), values);
+  char payload[RESPONSE_BUFFER];
+  snprintf(payload, sizeof(payload), "{\"deviceId\":\"%s\",\"bootId\":\"%s\",\"seq\":%lu,%s}",
+      deviceId, bootId, static_cast<unsigned long>(sequence++), values);
   Serial.printf("DHT20: %s\n", payload);
   if (!mqttSync) queueJson(ENV_TOPIC, payload);
 }
@@ -454,9 +476,9 @@ void updateMeasurements(uint32_t now) {
       if (reading.status == DistanceStatus::OK) snprintf(distance, sizeof(distance), "%.1f", reading.cm);
       char payload[RESPONSE_BUFFER];
       snprintf(payload, sizeof(payload),
-          "{\"deviceId\":\"%s\",\"seq\":%lu,\"lightAdc\":%d,\"lightPercent\":%d,\"lightCalibrated\":%s,"
+          "{\"deviceId\":\"%s\",\"bootId\":\"%s\",\"seq\":%lu,\"lightAdc\":%d,\"lightPercent\":%d,\"lightCalibrated\":%s,"
           "\"distanceCm\":%s,\"distanceStatus\":\"%s\",\"distanceEchoUs\":%lu,\"distanceAttempts\":%u}",
-          deviceId, static_cast<unsigned long>(sequence++), pendingLight, lightPercent(pendingLight),
+          deviceId, bootId, static_cast<unsigned long>(sequence++), pendingLight, lightPercent(pendingLight),
           jsonBool(isLightCalibrated()), distance, status, static_cast<unsigned long>(reading.echoUs),
           static_cast<unsigned int>(distanceAttempts));
       Serial.printf("Cam bien: %s\n", payload);
@@ -497,8 +519,15 @@ void startClassroom() {
 
   wifiConfigured = commands && WIFI_SSID[0] && MQTT_HOST[0] && MQTT_PASSWORD[0];
   if (wifiConfigured) {
+    WiFi.persistent(false);
+    WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+      wifiDisconnectReason = info.wifi_sta_disconnected.reason;
+    }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
     WiFi.mode(WIFI_STA);
-    WiFi.setAutoReconnect(true);
+    WiFi.setSleep(false);
+    WiFi.setAutoReconnect(false);
+    WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+    lastWifiAttemptAt = millis();
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     Serial.println("Dang ket noi Wi-Fi.");
   } else {

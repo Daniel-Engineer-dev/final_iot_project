@@ -22,6 +22,10 @@ function normalize(msg, recordedAt = new Date()) {
   const { deviceId, seq } = payload;
   const base = { topic, deviceId, recordedAt };
   if (seq !== undefined) base.seq = seq;
+  if ((topic === ENV_TOPIC || topic === SENSING_TOPIC) && payload.bootId !== undefined) {
+    if (!isBootId(payload.bootId) || !isSeq(seq)) return null;
+    base.bootId = payload.bootId;
+  }
 
   switch (topic) {
     case ENV_TOPIC: {

@@ -9,11 +9,17 @@ const MAX_PENDING = 2000;
 const BATCH_SIZE = 25;
 const FILE_PATTERN = /^\d{13}-[0-9a-f-]{36}\.json$/;
 
-function recoveredMotionId(record) {
-  if (record.kind !== 'security' || !record.snapshot || !record.bootId || !record.missedMotionCount) return null;
-  const digest = createHash('sha256')
-    .update(JSON.stringify([record.deviceId, record.bootId, record.missedMotionCount]))
-    .digest('hex');
+function stableRecordId(record) {
+  if (!record.bootId) return null;
+  const key = [record.deviceId, record.bootId];
+  if (record.kind === 'security' && record.snapshot && record.missedMotionCount) {
+    key.push(record.missedMotionCount);
+  } else if (record.kind === 'environment' || record.kind === 'sensing') {
+    key.push(record.kind, record.seq);
+  } else {
+    return null;
+  }
+  const digest = createHash('sha256').update(JSON.stringify(key)).digest('hex');
   return [digest.slice(0, 8), digest.slice(8, 12), digest.slice(12, 16),
     digest.slice(16, 20), digest.slice(20, 32)].join('-');
 }
@@ -61,11 +67,11 @@ function createArchive({ uri, database, directory }) {
 
   async function enqueue(record) {
     await initialize();
-    const recoveredId = recoveredMotionId(record);
-    if (recoveredId && [...pending].some(name => name.endsWith(`-${recoveredId}.json`))) return;
+    const stableId = stableRecordId(record);
+    if (stableId && [...pending].some(name => name.endsWith(`-${stableId}.json`))) return;
     if (pending.size >= MAX_PENDING) throw new Error('queue-full');
 
-    const document = { ...record, _id: recoveredId || randomUUID() };
+    const document = { ...record, _id: stableId || randomUUID() };
     const name = `${Date.now()}-${document._id}.json`;
     const target = path.join(directory, name);
     const partial = `${target}.tmp`;
