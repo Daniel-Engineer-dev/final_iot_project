@@ -7,6 +7,7 @@
   },
   "scripts": {
     "start": "node dashboard/start.cjs",
+    "test": "node --test --test-concurrency=1 tests/*.test.cjs",
     "mqtt:cb1": "node mqtt/cb1-broker.mjs",
     "mqtt": "node mqtt/cb1-broker.mjs"
   },
