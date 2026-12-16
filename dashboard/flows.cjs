@@ -77,7 +77,7 @@ module.exports = function buildFlows() {
     [AVAILABILITY_TOPIC, 'nc1_availability_in', 'NC1 · Trạng thái ESP32']
   ];
   nodes.push(
-    { id: 'cb1_broker', type: 'mqtt-broker', name: 'MQTT cục bộ', broker: '127.0.0.1', port: String(Number(process.env.MQTT_PORT || 1883)),
+    { id: 'cb1_broker', type: 'mqtt-broker', name: 'Eclipse Mosquitto', broker: '127.0.0.1', port: String(Number(process.env.MQTT_PORT || 1883)),
       clientid: '', autoConnect: true, usetls: false, protocolVersion: 4, keepalive: '60', cleansession: true },
     ...sourceNodes.map(([topic, id, name], index) => ({ id, type: 'mqtt in', z: 'viet',
       name, topic, qos: topic === ENV_TOPIC ? '0' : '1', datatype: 'json',
