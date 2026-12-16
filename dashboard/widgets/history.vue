@@ -24,8 +24,8 @@
             <span class="muted">{{ result.count }} mẫu · giờ Việt Nam</span>
           </div>
           <div class="split muted">
-            <span>Thấp nhất {{ formatValue(result.min) }} {{ currentMetric.unit }}</span>
-            <span>Cao nhất {{ formatValue(result.max) }} {{ currentMetric.unit }}</span>
+            <span>Thấp nhất {{ formatValue(result.min) }} {{ currentMetric.unit }}<small v-if="Number.isFinite(result.minAt)"> · {{ dateTime(result.minAt) }}</small></span>
+            <span>Cao nhất {{ formatValue(result.max) }} {{ currentMetric.unit }}<small v-if="Number.isFinite(result.maxAt)"> · {{ dateTime(result.maxAt) }}</small></span>
           </div>
           <svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" :aria-label="'Biểu đồ ' + currentMetric.label">
             <path d="M0 20 H600 M0 80 H600 M0 140 H600" stroke="#d1e1dd" stroke-width="1" fill="none"/>

@@ -6,7 +6,7 @@ const metrics = {
   humidity: { kind: 'environment', min: 0, max: 100 },
   lightAdc: { kind: 'sensing', min: 0, max: 4095 },
   lightPercent: { kind: 'sensing', min: 0, max: 100 },
-  distanceCm: { kind: 'sensing', min: 0, max: 400 }
+  distanceCm: { kind: 'sensing', min: 2, max: 400 }
 };
 
 function dayStart(day) {
@@ -14,6 +14,17 @@ function dayStart(day) {
   const time = Date.parse(`${day}T00:00:00+07:00`);
   if (!Number.isFinite(time) || new Date(time + VIETNAM_OFFSET_MS).toISOString().slice(0, 10) !== day) return NaN;
   return time;
+}
+
+function recordExtrema(result, min, minAt, max, maxAt) {
+  if (result.min === null || min < result.min || (min === result.min && minAt < result.minAt)) {
+    result.min = min;
+    result.minAt = minAt;
+  }
+  if (result.max === null || max > result.max || (max === result.max && maxAt < result.maxAt)) {
+    result.max = max;
+    result.maxAt = maxAt;
+  }
 }
 
 async function historyResponse(collection, query = {}) {
@@ -32,7 +43,8 @@ async function historyResponse(collection, query = {}) {
   const { kind, min, max } = metrics[metric];
   const filter = { kind, recordedAt: { $gte: new Date(start), $lt: new Date(end) },
     [metric]: { $type: 'number', $gte: min, $lte: max } };
-  const result = { metric, from, to, points: [], count: 0, min: null, max: null, mean: null, aggregated: false };
+  const result = { metric, from, to, points: [], count: 0, min: null, max: null,
+    minAt: null, maxAt: null, mean: null, aggregated: false };
 
   try {
     const raw = await collection.find(filter, { maxTimeMS: 4500, projection: { _id: 0, recordedAt: 1, [metric]: 1 } })
@@ -41,9 +53,9 @@ async function historyResponse(collection, query = {}) {
       let sum = 0;
       for (const row of raw) {
         const value = row[metric];
-        result.points.push({ at: row.recordedAt.getTime(), value });
-        result.min = result.min === null ? value : Math.min(result.min, value);
-        result.max = result.max === null ? value : Math.max(result.max, value);
+        const at = row.recordedAt.getTime();
+        result.points.push({ at, value });
+        recordExtrema(result, value, at, value, at);
         sum += value;
       }
       result.count = raw.length;
@@ -58,7 +70,9 @@ async function historyResponse(collection, query = {}) {
     const groups = await collection.aggregate([
       { $match: filter },
       { $bucket: { groupBy: '$recordedAt', boundaries, output: {
-        count: { $sum: 1 }, min: { $min: field }, max: { $max: field }, value: { $avg: field }, sum: { $sum: field },
+        count: { $sum: 1 }, value: { $avg: field }, sum: { $sum: field },
+        smallest: { $top: { sortBy: { [metric]: 1, recordedAt: 1 }, output: { value: field, at: '$recordedAt' } } },
+        largest: { $top: { sortBy: { [metric]: -1, recordedAt: 1 }, output: { value: field, at: '$recordedAt' } } },
         firstAt: { $min: '$recordedAt' }, lastAt: { $max: '$recordedAt' }
       } } }
     ], { maxTimeMS: 4500 }).toArray();
@@ -67,8 +81,8 @@ async function historyResponse(collection, query = {}) {
       const at = Math.round((group.firstAt.getTime() + group.lastAt.getTime()) / 2);
       result.points.push({ at, value: group.value });
       result.count += group.count;
-      result.min = result.min === null ? group.min : Math.min(result.min, group.min);
-      result.max = result.max === null ? group.max : Math.max(result.max, group.max);
+      const { smallest, largest } = group;
+      recordExtrema(result, smallest.value, smallest.at.getTime(), largest.value, largest.at.getTime());
       sum += group.sum;
     }
     result.mean = result.count ? sum / result.count : null;
@@ -79,4 +93,4 @@ async function historyResponse(collection, query = {}) {
   }
 }
 
-module.exports = { historyResponse };
+module.exports = { dayStart, historyResponse };
