@@ -62,6 +62,13 @@ app.disable('x-powered-by');
 server.on('request', app);
 
 auth.mount(app);
+// Reject remote and non-text uploads before Node-RED's HTTP body parsers run.
+app.post('/sensing/light', (req, res, next) => {
+  if (req.socket.remoteAddress !== '127.0.0.1' || req.headers['x-forwarded-for'] || req.headers.origin ||
+      !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host)) return res.sendStatus(403);
+  if (!req.is('text/plain') || req.headers['x-light-source'] !== 'usb') return res.sendStatus(400);
+  next();
+});
 app.use('/api/nc2/history', auth.requireUser);
 mountChat(app, {
   auth, getState: () => RED.nodes.getNode('sim')?.context().flow.get('classroom'),

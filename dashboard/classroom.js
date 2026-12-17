@@ -22,6 +22,10 @@ const state = flow.get('classroom') || {
 
 function snapshot() {
   const { ntfyTopic, ...publicState } = state;
+  // USB previews never change MQTT state, history or command availability.
+  const usb = flow.get('usbLight');
+  const live = state.online && state.lightMeasurement && now - state.lightMeasurement.receivedAt < 15000;
+  if (!live && usb && now - usb.receivedAt <= 3000) publicState.lightMeasurement = usb;
   const { address, ...email } = alerts.snapshot();
   return {
     topic: 'classroom/state',
@@ -273,6 +277,8 @@ if (msg.topic === 'tick') {
   expireCommands();
 } else if (msg.topic === 'cb1/validated' || msg.topic === 'classroom/validated') {
   acceptReading();
+} else if (msg.topic === 'light/usb') {
+  flow.set('usbLight', payload);
 } else if (msg.topic === 'nc1/status') {
   state.nc1 = payload;
 } else if (msg.topic === 'classroom/action' && !msg._client) {

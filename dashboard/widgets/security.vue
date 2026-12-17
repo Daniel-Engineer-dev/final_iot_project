@@ -74,8 +74,9 @@ export default {
     readingTime(reading, number) {
       if (!reading) return 'Chưa có số đo';
       if (!Number.isFinite(number)) return 'Không đọc được số đo';
+      if (reading.source === 'usb') return 'USB · Cập nhật lúc ' + this.clock(reading.receivedAt);
       const stale = !this.s.online || Date.now() - reading.receivedAt >= 15_000;
-      return (stale ? 'Số đo gần nhất lúc ' : 'Cập nhật lúc ') + this.clock(reading.receivedAt);
+      return (reading === this.s.lightMeasurement ? 'MQTT · ' : '') + (stale ? 'Số đo gần nhất lúc ' : 'Cập nhật lúc ') + this.clock(reading.receivedAt);
     }
   }
 }

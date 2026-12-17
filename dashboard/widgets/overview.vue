@@ -9,7 +9,8 @@
         <h2>{{ metric.name }}</h2>
         <div class="metric-value">{{ displayValue(metric.value) }} <small>{{ metric.unit }}</small></div>
         <p v-if="metric.receivedAt && Number.isFinite(metric.value)">
-          {{ metric.stale ? 'Số đo gần nhất lúc' : 'Cập nhật lúc' }}
+          <span v-if="metric.key === 'light'">{{ metric.usb ? 'USB' : 'MQTT' }} · </span>
+          {{ !metric.usb && metric.stale ? 'Số đo gần nhất lúc' : 'Cập nhật lúc' }}
           <time :datetime="new Date(metric.receivedAt).toISOString()">{{ clock(metric.receivedAt) }}</time>
           <span v-if="metric.adc !== undefined"> · ADC {{ metric.adc }}</span>
         </p>
@@ -62,7 +63,7 @@ export default {
         { key: 'light', name: 'Ánh sáng', unit: usePercent ? '%' : 'ADC',
           value: usePercent ? lightMeasurement.percent : lightMeasurement?.adc,
           adc: usePercent && Number.isFinite(lightMeasurement?.adc) ? lightMeasurement.adc : undefined,
-          receivedAt: lightAt, stale: stale(lightAt) },
+          receivedAt: lightAt, usb: lightMeasurement?.source === 'usb', stale: stale(lightAt) },
         { key: 'distance', name: 'Khoảng cách', unit: 'cm', value: distanceMeasurement?.value,
           receivedAt: distanceAt, stale: stale(distanceAt), lastValidAt: distanceMeasurement?.lastValidAt,
           error: distanceMeasurement?.error }
