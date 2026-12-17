@@ -32,6 +32,7 @@
             <button :disabled="busy" @click="command('arm',{armed:!s.security?.armed})">{{ s.security?.armed ? 'Tắt giám sát' : 'Bật giám sát' }}</button>
             <button class="alt" :disabled="busy || !s.security?.buzzer" @click="command('clearMotion')">Tắt còi</button>
           </div>
+          <p v-if="classroomUser && !canEdit">Tài khoản này chỉ có quyền xem.</p>
           <p v-if="s.messages?.security" role="status">{{ s.messages.security }}</p>
         </article>
         <article class="card">
