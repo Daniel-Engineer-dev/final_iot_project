@@ -4,6 +4,8 @@
     <section class="card">
       <div class="row">
         <button class="alt" :disabled="busy" @click="ask('Nhiệt độ trong phòng hiện tại?')">Nhiệt độ hiện tại</button>
+        <button class="alt" :disabled="busy" @click="ask('Khoảng cách vật cản hiện tại?')">Khoảng cách</button>
+        <button class="alt" :disabled="busy" @click="ask('Giám sát, PIR và còi đang thế nào?')">PIR và còi</button>
         <button class="alt" :disabled="busy" @click="ask('Cửa sổ và đèn đang ở trạng thái nào?')">Cửa sổ và đèn</button>
         <button class="alt" :disabled="busy" @click="ask('Lịch sử nhiệt độ hôm nay?')">Lịch sử nhiệt độ</button>
       </div>

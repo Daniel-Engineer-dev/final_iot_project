@@ -118,6 +118,10 @@ test('NC9 parses Vietnam calendar days, date ranges and exact extrema', async t 
   await chat('Nhiệt độ ngày 15/12/2026', 'dmy-viewer');
   await chat('Nhiệt độ từ 2026-12-14 đến 16/12/2026', 'range-viewer');
   await chat('Nhiệt độ tuần này', 'week-viewer');
+  await chat('Nhiệt độ tuần trước', 'last-week');
+  await chat('Nhiệt độ tháng trước', 'last-month');
+  await chat('Nhiệt độ tháng này', 'this-month');
+  await chat('Nhiệt độ từ 1/12/2026 đến hôm nay', 'until-today');
   await chat('Nhiệt độ 7 ngày qua', 'days-viewer');
   assert.deepEqual(calls, [
     { metric: 'temperature', from: '2026-12-16', to: '2026-12-16' },
@@ -126,6 +130,10 @@ test('NC9 parses Vietnam calendar days, date ranges and exact extrema', async t 
     { metric: 'temperature', from: '2026-12-15', to: '2026-12-15' },
     { metric: 'temperature', from: '2026-12-14', to: '2026-12-16' },
     { metric: 'temperature', from: '2026-12-14', to: '2026-12-16' },
+    { metric: 'temperature', from: '2026-12-07', to: '2026-12-13' },
+    { metric: 'temperature', from: '2026-11-01', to: '2026-11-30' },
+    { metric: 'temperature', from: '2026-12-01', to: '2026-12-16' },
+    { metric: 'temperature', from: '2026-12-01', to: '2026-12-16' },
     { metric: 'temperature', from: '2026-12-10', to: '2026-12-16' }
   ]);
 });
@@ -207,7 +215,7 @@ test('NC9 does not spend the query interval on clarifications or unrelated input
   assert.match((await chat('Nhiệt độ từ 15/12/2026')).answer, /Bạn muốn xem ngày nào/u);
   assert.match((await chat('Nhiệt độ lúc 8:00 hôm qua')).answer, /Bạn muốn xem ngày nào/u);
   assert.match((await chat('Nhiệt độ ngày mai')).answer, /Bạn muốn xem ngày nào/u);
-  assert.match((await chat('Nhiệt độ tuần trước')).answer, /Bạn muốn xem ngày nào/u);
+  assert.match((await chat('Nhiệt độ 2 tuần trước')).answer, /Bạn muốn xem ngày nào/u);
   assert.match((await chat('Lịch sử nhiệt độ hôm nay')).answer, /chưa có mẫu/u);
   assert.equal(queried, 1);
   assert.equal(generated, 0);

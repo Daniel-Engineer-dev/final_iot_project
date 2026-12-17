@@ -58,6 +58,10 @@ function historyRange(question, now, inputDates) {
     return { from: date, to: date, period: 'evening' };
   }
   if (inputDates.length) {
+    if (inputDates.length === 1 && /(?:đến|tới) hôm nay/u.test(question)) {
+      const from = isoInputDate(inputDates[0]);
+      return dayStart(from) <= dayStart(day) ? { from, to: day } : null;
+    }
     const needsTwoDates = /\btừ\s+(?:ngày\s+)?\d|(?:đến|tới)\s+(?:ngày|\d|$)/u.test(question);
     if (inputDates.length > 2 || (inputDates.length === 1 && needsTwoDates) || /hôm (?:nay|qua|kia)/u.test(question)) return null;
     const [from, to = from] = inputDates.map(isoInputDate);
@@ -71,9 +75,19 @@ function historyRange(question, now, inputDates) {
     const count = Number(lastDays[1]);
     return count >= 1 && count <= 31 ? { from: isoDate(now - (count - 1) * dayMs), to: day } : null;
   }
-  if (/tuần này/u.test(question)) {
+  if (/\d+\s*(?:tuần|tháng|năm)/u.test(question)) return null;
+  if (/tuần (?:này|trước)/u.test(question)) {
     const weekday = (new Date(now + vietnamOffset).getUTCDay() + 6) % 7;
-    return { from: isoDate(now - weekday * dayMs), to: day };
+    const monday = now - weekday * dayMs;
+    return question.includes('tuần trước')
+      ? { from: isoDate(monday - 7 * dayMs), to: isoDate(monday - dayMs) }
+      : { from: isoDate(monday), to: day };
+  }
+  if (/tháng (?:này|trước)/u.test(question)) {
+    const first = day.slice(0, 8) + '01';
+    if (question.includes('tháng này')) return { from: first, to: day };
+    const to = isoDate(dayStart(first) - dayMs);
+    return { from: to.slice(0, 8) + '01', to };
   }
   const datesMentioned = question.match(/hôm (?:nay|qua|kia)/gu) || [];
   const unsupported = /\btuần|tháng|năm (?:nay|ngoái|trước)|(?:giờ|phút|ngày|tiếng)\s+(?:qua|trước|gần đây)|gần đây|vừa qua|ngày\s*\d|hôm kia/u;
