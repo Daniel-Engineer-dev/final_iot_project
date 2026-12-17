@@ -1,5 +1,7 @@
 #include "classroom_hardware.h"
+#include "window_motion.h"
 
+#include <esp32-hal-rmt.h>
 #include <Wire.h>
 #include <cmath>
 #include "classroom_config.h"
@@ -35,13 +37,10 @@ constexpr bool LIGHT_CALIBRATED = false;
 constexpr uint32_t ECHO_TIMEOUT_US = 26000;
 
 constexpr uint8_t RGB_BITS = 8;
-constexpr uint8_t SERVO_BITS = 14;
-constexpr uint32_t SERVO_PERIOD_US = 20000;
+// These angles identify dashboard commands, not measured positions.
 constexpr unsigned int CLOSED_ANGLE = 0;
 constexpr unsigned int OPEN_ANGLE = 50;
-// Keep the initial motion away from the SG90 mechanical ends. Calibrate for the installed linkage.
-constexpr unsigned int CLOSED_PULSE_US = 1200;
-constexpr unsigned int OPEN_PULSE_US = 1755;
+rmt_data_t windowFrames[WindowMotion::TOTAL_FRAMES]{};
 
 MKE_I2C_DHT20 dht20;
 bool i2cReady = false;
@@ -74,9 +73,9 @@ void startHardware() {
   rgbReady = redOff && greenOff && blueOff;
   if (!rgbReady) Serial.println("Khoi tao PWM RGB that bai.");
 
-  // Channels 8–15 have independent timers from channels 0–7 on the ESP32.
-  servoReady = ledcAttachChannel(SERVO_PIN, 50, SERVO_BITS, 8);
-  servoReady = writeWindow(false);
+  // Boot idle. A finite RMT transmission ends low even if the main loop stalls.
+  servoReady = rmtInit(SERVO_PIN, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 1000000) &&
+      rmtSetEOT(SERVO_PIN, LOW);
   if (!servoReady) Serial.println("Khoi tao PWM SG90 that bai.");
 
   i2cReady = Wire.begin(SDA_PIN, SCL_PIN, 100000);
@@ -93,9 +92,16 @@ bool writeRgb(const LightState &state) {
 }
 
 bool writeWindow(bool open) {
-  const unsigned int pulse = open ? OPEN_PULSE_US : CLOSED_PULSE_US;
-  const unsigned int duty = (pulse * (1UL << SERVO_BITS) + SERVO_PERIOD_US / 2) / SERVO_PERIOD_US;
-  return servoReady && ledcWrite(SERVO_PIN, duty);
+  // The asynchronous driver retains the buffer until the last frame is sent.
+  if (!servoReady || !rmtTransmitCompleted(SERVO_PIN)) return false;
+  for (unsigned i = 0; i < WindowMotion::TOTAL_FRAMES; ++i) {
+    const uint16_t high = WindowMotion::pulseUs(open, i);
+    windowFrames[i].level0 = 1;
+    windowFrames[i].duration0 = high;
+    windowFrames[i].level1 = 0;
+    windowFrames[i].duration1 = WindowMotion::PERIOD_US - high;
+  }
+  return rmtWriteAsync(SERVO_PIN, windowFrames, WindowMotion::TOTAL_FRAMES);
 }
 
 bool rgbAvailable() {
