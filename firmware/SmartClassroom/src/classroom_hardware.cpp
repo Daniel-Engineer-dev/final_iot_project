@@ -3,6 +3,7 @@
 
 #include <esp32-hal-rmt.h>
 #include <Wire.h>
+#include <esp_adc/adc_oneshot.h>
 #include <cmath>
 #include "classroom_config.h"
 #include "MKE_I2C_DHT20/MKE_I2C_DHT20.h"
@@ -22,6 +23,21 @@ constexpr uint8_t SERVO_PIN = 18;
 
 constexpr bool RGB_COMMON_ANODE = false;
 constexpr bool BUZZER_ACTIVE_HIGH = true;
+adc_oneshot_unit_handle_t lightAdc = nullptr;
+adc_channel_t lightChannel;
+
+// analogRead returns zero for both a valid endpoint and some driver errors.
+bool startLightSensor() {
+  adc_oneshot_unit_init_cfg_t config = {};
+  if (adc_oneshot_io_to_channel(LIGHT_PIN, &config.unit_id, &lightChannel) != ESP_OK ||
+      adc_oneshot_new_unit(&config, &lightAdc) != ESP_OK) return false;
+  const adc_oneshot_chan_cfg_t channel = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_12 };
+  if (adc_oneshot_config_channel(lightAdc, lightChannel, &channel) == ESP_OK) return true;
+  adc_oneshot_del_unit(lightAdc);
+  lightAdc = nullptr;
+  return false;
+}
+
 constexpr int ADC_MAX = 4095;
 #if defined(CLASSROOM_LIGHT_DARK_ADC) && defined(CLASSROOM_LIGHT_BRIGHT_ADC)
 constexpr int LIGHT_DARK_ADC = CLASSROOM_LIGHT_DARK_ADC;
@@ -61,7 +77,7 @@ void startHardware() {
   digitalWrite(TRIG_PIN, LOW);
   pinMode(ECHO_PIN, INPUT);
   pinMode(PIR_PIN, INPUT_PULLDOWN);
-  analogReadResolution(12);
+  if (!startLightSensor()) Serial.println("GPIO34 ADC initialization failed.");
 
   const bool redReady = ledcAttachChannel(RED_PIN, 1000, RGB_BITS, 0);
   const bool greenReady = ledcAttachChannel(GREEN_PIN, 1000, RGB_BITS, 1);
@@ -126,9 +142,15 @@ bool pirDetected() {
 }
 
 int readLightAdc() {
+  if (!lightAdc) return -1;
+  constexpr int samples = 16;
   unsigned int total = 0;
-  for (int i = 0; i < 8; ++i) total += analogRead(LIGHT_PIN);
-  return (total + 4) / 8;
+  for (int i = 0; i < samples; ++i) {
+    int raw;
+    if (adc_oneshot_read(lightAdc, lightChannel, &raw) != ESP_OK) return -1;
+    total += raw;
+  }
+  return (total + samples / 2) / samples;
 }
 
 int lightPercent(int raw) {

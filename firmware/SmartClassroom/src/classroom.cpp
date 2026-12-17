@@ -472,13 +472,19 @@ void updateMeasurements(uint32_t now) {
     Serial.printf("HC-SR04: lan %u/%u, %s, echo %lu us\n", static_cast<unsigned int>(distanceAttempts),
         static_cast<unsigned int>(maxDistanceAttempts), status, static_cast<unsigned long>(reading.echoUs));
     if (reading.status == DistanceStatus::OK || distanceAttempts >= maxDistanceAttempts) {
+      char adc[8] = "null";
+      char percent[8] = "null";
+      if (pendingLight >= 0) {
+        snprintf(adc, sizeof(adc), "%d", pendingLight);
+        snprintf(percent, sizeof(percent), "%d", lightPercent(pendingLight));
+      }
       char distance[16] = "null";
       if (reading.status == DistanceStatus::OK) snprintf(distance, sizeof(distance), "%.1f", reading.cm);
       char payload[RESPONSE_BUFFER];
       snprintf(payload, sizeof(payload),
-          "{\"deviceId\":\"%s\",\"bootId\":\"%s\",\"seq\":%lu,\"lightAdc\":%d,\"lightPercent\":%d,\"lightCalibrated\":%s,"
+          "{\"deviceId\":\"%s\",\"bootId\":\"%s\",\"seq\":%lu,\"lightAdc\":%s,\"lightPercent\":%s,\"lightCalibrated\":%s,"
           "\"distanceCm\":%s,\"distanceStatus\":\"%s\",\"distanceEchoUs\":%lu,\"distanceAttempts\":%u}",
-          deviceId, bootId, static_cast<unsigned long>(sequence++), pendingLight, lightPercent(pendingLight),
+          deviceId, bootId, static_cast<unsigned long>(sequence++), adc, percent,
           jsonBool(isLightCalibrated()), distance, status, static_cast<unsigned long>(reading.echoUs),
           static_cast<unsigned int>(distanceAttempts));
       Serial.printf("Cam bien: %s\n", payload);
