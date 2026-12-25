@@ -237,7 +237,7 @@ function handleAction() {
       break;
     }
     case 'window':
-      if (typeof payload.open === 'boolean') return sendCommand('window', { open: payload.open, angle: payload.open ? 50 : 0 });
+      if (typeof payload.open === 'boolean') return sendCommand('window', { open: payload.open, angle: payload.open ? 90 : 0 });
       break;
     case 'arm':
       if (typeof payload.armed === 'boolean') return sendCommand('security', { armed: payload.armed });

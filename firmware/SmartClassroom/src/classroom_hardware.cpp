@@ -55,7 +55,7 @@ constexpr uint32_t ECHO_TIMEOUT_US = 26000;
 constexpr uint8_t RGB_BITS = 8;
 // These angles identify dashboard commands, not measured positions.
 constexpr unsigned int CLOSED_ANGLE = 0;
-constexpr unsigned int OPEN_ANGLE = 50;
+constexpr unsigned int OPEN_ANGLE = 90;
 rmt_data_t windowFrames[WindowMotion::TOTAL_FRAMES]{};
 
 MKE_I2C_DHT20 dht20;

@@ -219,7 +219,7 @@ test('Servo sends the fixed angle and only notifies ntfy after a matching applie
   const system = createHarness();
   system.ingest(AVAILABILITY_TOPIC, { status: 'online' });
   const first = system.action({ action: 'window', open: true }).payload;
-  assert.equal(first.angle, 50);
+  assert.equal(first.angle, 90);
   system.ingest(CONTROL_TOPIC, { commandId: first.commandId, device: 'window', applied: true, open: true, angle: 0 });
   assert.equal(system.state().window, undefined);
   const second = system.action({ action: 'window', open: false }).payload;

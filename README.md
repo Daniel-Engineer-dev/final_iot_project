@@ -40,7 +40,7 @@ Mở địa chỉ HTTPS mà lệnh in ra, thêm `/dang-nhap`, rồi đăng nhậ
 | PIR HC-SR501 | OUT GPIO22 |
 | Module buzzer | IN GPIO23 |
 
-Kiểm tra các chân, hạn dòng LED và nguồn servo trước khi chạy. Bản này dùng servo quay liên tục. Mỗi lệnh mở hoặc đóng phát xung theo một chiều trong 160 ms, phát xung trung tính trong 100 ms rồi ngắt. ESP32 khởi động ở trạng thái nghỉ. Các giá trị 0° và 50° nhận diện lệnh đóng và mở. ACK xác nhận bộ phát đã nhận lệnh. Cần quan sát vị trí thực tế, nhất là sau khi mất nguồn. Xem [thông số xung](firmware/SmartClassroom/src/window_motion.h) khi thay servo.
+Kiểm tra các chân, hạn dòng LED và nguồn servo trước khi chạy. Bản này dùng servo quay liên tục. Mỗi lệnh mở hoặc đóng phát xung theo một chiều trong 280 ms, phát xung trung tính trong 100 ms rồi ngắt. ESP32 khởi động ở trạng thái nghỉ. Các giá trị 0° và 90° nhận diện lệnh đóng và mở. ACK xác nhận bộ phát đã nhận lệnh. Cần quan sát vị trí thực tế, nhất là sau khi mất nguồn. Xem [thông số xung](firmware/SmartClassroom/src/window_motion.h) khi thay servo.
 
 Mạch đang dùng DHT20 I²C cho CB1. Bản thuyết minh ban đầu ghi DHT22 trên GPIO4. Ghi rõ sự thay đổi linh kiện và sơ đồ chân trong báo cáo nghiệm thu.
 
