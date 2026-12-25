@@ -58,29 +58,11 @@ Nối AO của quang trở LM393 vào GPIO34, dùng 3V3 và GND. Khi chạy [Sma
 - Trình đọc tự tìm một CP2102 và thử kết nối lại sau 2 giây. Có thể chọn cổng bằng `LIGHT_PORT=/dev/ttyUSB0 npm run light`. Node-RED chỉ nhận `POST /sensing/light` trực tiếp trên localhost với `X-Light-Source: usb` và một số ADC dạng `text/plain`. USB mặc định dùng mốc tối 0 và sáng 4095 như firmware. Khi hiệu chỉnh, đặt `LIGHT_BRIGHT_ADC` và `LIGHT_DARK_ADC` trong `.env` trùng hai mốc của firmware rồi khởi động lại Node-RED.
 - Dashboard ưu tiên mẫu MQTT còn mới khi thiết bị trực tuyến. Mẫu USB chỉ dùng để xem thử, được ẩn ở lần cập nhật khi đã quá 3 giây và không thay đổi trạng thái kết nối, quyền điều khiển hay lịch sử MQTT. Dừng trình đọc bằng Ctrl+C và nạp lại SmartClassroom để chạy chung.
 
-## Kiểm tra bảy thiết bị bằng Arduino IDE
+## Chẩn đoán trên SmartClassroom
 
-Mở [esp32-device-test.ino](firmware/esp32-device-test/esp32-device-test.ino), cài thư viện DHT20 của Rob Tillaart và chọn ESP32 Dev Module. Dừng trình đọc USB trước khi nạp. Dùng chung GND và bảo đảm các tín hiệu vào ESP32 ở mức 3,3 V. Nếu dùng HC-SR04 có ECHO 5 V, cần hạ mức ECHO trước khi nối D21.
+Dùng firmware [SmartClassroom](firmware/SmartClassroom/SmartClassroom.ino) và Serial Monitor ở 115200 baud. Dòng `DHT20` báo nhiệt độ và độ ẩm. Dòng `Cam bien` chứa ADC, mức sáng và khoảng cách. Thử đèn và cửa sổ từ trang **Điều khiển**, rồi quan sát thiết bị. Bật giám sát từ trang **Giám sát** để thử PIR và nghe còi khi có chuyển động.
 
-Dùng Arduino-ESP32 3.x và mở Serial Monitor ở 115200 baud sau khi nạp. ESP32 lấy nguồn USB, servo và PIR dùng adapter 5 V riêng, chung GND với ESP32. Để trống VIN. Gửi `a` để thử lần lượt còi, LED và servo một lần.
-
-- Với PIR HC-SR501, nối OUT vào D22. Chờ ổn định rồi đối chiếu `PIR: 0` khi đứng yên và `PIR: 1` khi đi ngang.
-- Gửi `r` để thử đỏ, lục, lam trên D25, D26, D27, mỗi màu qua một điện trở 330 Ω. Mặc định LED âm chung. Nếu LED dương chung, nối chân chung vào 3V3 và đặt `COMMON_ANODE` thành `true`.
-- Gửi `s` để thử servo D18 với xung 1500, 1300, 1700 rồi 1500 µs. Dòng `Servo: measured` báo độ rộng xung và chu kỳ đọc tại D18. Để trống vùng quay và quan sát chuyển động vì phép đo này không xác nhận trục đã quay. Sketch ngắt PWM sau khi thử.
-- Che rồi chiếu sáng quang trở AO D34 và kiểm tra ADC thay đổi rõ rệt.
-- Sketch thử cả hai thứ tự SDA/SCL trên D32 và D33 cho DHT20 I²C. Kiểm tra nhiệt độ và độ ẩm. Nếu không thấy địa chỉ 0x38, kiểm tra model và dây. DHT11 và DHT22 dùng một dây dữ liệu và cần sketch khác.
-- Đặt vật phẳng trước cảm biến siêu âm (TRIG D19, ECHO D21), di chuyển từ 20 đến 40 cm và đối chiếu khoảng cách.
-- Gửi chữ `b` để thử còi D23 và nghe trực tiếp. Dòng báo đã phát lệnh không xác nhận còi hoạt động.
-
-Sau khi kiểm tra, nạp lại SmartClassroom để chạy toàn bộ hệ thống. Nạp lại [esp32-light](firmware/esp32-light/esp32-light.ino) trước khi chạy lại `npm run light`.
-
-### Kiểm tra riêng HC-SR04
-
-Ngắt nguồn trước khi đổi dây. Với HC-SR04 tiêu chuẩn, dùng nguồn 5 V đã kiểm tra, GND chung và TRIG D19. Nối ECHO qua điện trở 10 kΩ tới D21 và nối thêm điện trở 10 kΩ từ D21 xuống GND. Không nối trực tiếp ECHO 5 V vào D21.
-
-Nạp [esp32-sonar-test.ino](firmware/esp32-sonar-test/esp32-sonar-test.ino) và mở Serial Monitor 115200 baud. Gửi `t` để đo 10 lần với vật phẳng cách 20–40 cm. `NO_RISE` nghĩa là chưa thấy ECHO lên cao, `NO_FALL` là chưa thấy xung kết thúc trong 30 ms và `HIGH_BEFORE_TRIGGER` là ECHO đã cao trước khi phát.
-
-Để kiểm tra hai GPIO độc lập, ngắt nguồn, tháo hoàn toàn cảm biến và mạch chia áp, nối trực tiếp D19 với D21 bằng dây jumper rồi cấp nguồn lại. Gửi chữ `l` thường. `LOOPBACK PASS` xác nhận D21 đọc được chuỗi thấp, cao, thấp từ D19. Ngắt nguồn và tháo jumper trước khi đấu lại cảm biến.
+Nếu HC-SR04 không có số đo, xem mã trong dòng `HC-SR04`. `HIGH_BEFORE_TRIGGER` báo ECHO đã cao trước khi kích đo, `NO_RISE` báo chưa thấy cạnh lên, `NO_FALL` báo xung chưa kết thúc trong thời gian chờ. Thử đặt vật phẳng vuông góc trước hai đầu dò ở 20 cm và 40 cm. Ngắt nguồn trước khi chỉnh dây. Với ECHO 5 V, dùng mạch chia áp trước khi đưa tín hiệu vào GPIO21 và nối chung GND.
 
 ## Dịch vụ
 
