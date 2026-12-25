@@ -12,7 +12,7 @@ const isBoolean = value => typeof value === 'boolean';
 const isError = value => typeof value === 'string' && /^[a-z0-9_-]{1,48}$/i.test(value);
 const isBootId = value => typeof value === 'string' && /^[a-f0-9]{16}$/.test(value);
 const isCounter = value => Number.isInteger(value) && inRange(value, 0, 0xffffffff);
-const distanceFailures = new Set(['HIGH_BEFORE_TRIGGER', 'NO_RISE', 'NO_FALL', 'OUT_OF_RANGE', 'INVALID_READING']);
+const distanceFailures = new Set(['HIGH_BEFORE_TRIGGER', 'NO_RISE', 'NO_FALL', 'ECHO_TIMEOUT', 'OUT_OF_RANGE', 'INVALID_READING']);
 
 function normalize(msg, recordedAt = new Date()) {
   const { topic, payload, retain } = msg;

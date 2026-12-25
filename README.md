@@ -46,7 +46,7 @@ Mạch đang dùng DHT20 I²C cho CB1. Bản thuyết minh ban đầu ghi DHT22 
 
 ## CB3 · Đo ánh sáng
 
-Nối AO của quang trở LM393 vào GPIO34, dùng 3V3 và GND. Khi chạy [SmartClassroom](firmware/SmartClassroom/SmartClassroom.ino), ESP32 lấy trung bình 16 lần đọc ADC 12 bit mỗi 5 giây. Bản tin MQTT `classroom/sensing/telemetry` gồm `deviceId`, `seq`, `lightAdc`, `lightPercent` và `distanceCm`. Nếu bộ ADC báo lỗi, cả hai trường ánh sáng là `null`. Khoảng cách vẫn được gửi độc lập.
+Nối AO của quang trở LM393 vào GPIO34, dùng 3V3 và GND. Khi chạy [SmartClassroom](firmware/SmartClassroom/SmartClassroom.ino), ESP32 lấy trung bình 16 lần đọc ADC 12 bit mỗi 5 giây. Bản tin MQTT `classroom/sensing/telemetry` gồm `deviceId`, `seq`, `lightAdc`, `lightPercent` và `distanceCm`. Firmware dùng hàm Arduino `analogRead(GPIO34)`. Giá trị 0 có thể là một số đo hợp lệ. Khoảng cách được đọc độc lập.
 
 1. Mở **Tổng quan** sau khi đăng nhập. Che rồi chiếu sáng cảm biến, giữ mỗi trạng thái ít nhất một chu kỳ. Đối chiếu dòng `Cam bien` trên Serial Monitor với bản tin MQTT, ADC, phần trăm và giờ nhận trên dashboard.
 2. Ghi ADC khi sáng và khi tối. Trong `firmware/SmartClassroom/classroom.local.h`, đặt `#define CLASSROOM_LIGHT_BRIGHT_ADC 4095` và `#define CLASSROOM_LIGHT_DARK_ADC 0` trên hai dòng riêng, thay các số mặc định bằng hai số đo thực tế rồi nạp lại. Hai mốc phải khác nhau và trong khoảng 0–4095. Hỗ trợ cả hai chiều ADC. Mức sáng tương đối được giới hạn trong 0–100%, không phải lux.
@@ -66,7 +66,7 @@ Mở /editor/ trên máy chủ. Deploy lưu trực tiếp vào dashboard/flows.j
 | Hỏi đáp | NC9. Câu hỏi + dữ liệu hiện tại hoặc khoảng ngày đã chọn → Gemini → câu trả lời. |
 | Tài khoản | NC5. Đăng ký → bcrypt → Atlas. Đăng nhập tạo phiên. Đăng xuất hủy phiên và ngắt socket. |
 
-Đọc loop() trong sketch trước, rồi tìm từng hàm trong src/classroom.cpp. Mã GPIO nằm trong src/classroom_hardware.cpp. Node-RED dùng dashboard/start.cjs để nạp cấu hình, gắn xác thực và khởi tạo dịch vụ. Các thư mục auth, nc1, nc2, nc3 và chat chứa logic bên máy chủ. Mở Function và Template trong Editor để xem mã từng node.
+Đọc `loop()` trong sketch trước. Xem [bảng đối chiếu với slide môn học](docs/doi-chieu-ly-thuyet.md) để tìm từng hàm. Mã Wi-Fi và MQTT nằm trong `src/classroom_network.cpp`. Mã GPIO nằm trong `src/classroom_hardware.cpp`. Node-RED dùng dashboard/start.cjs để nạp cấu hình, gắn xác thực và khởi tạo dịch vụ. Các thư mục auth, nc1, nc2, nc3 và chat chứa logic bên máy chủ. Mở Function và Template trong Editor để xem mã từng node.
 
 ### Windows dùng Ubuntu WSL
 
@@ -83,7 +83,7 @@ wsl -d Ubuntu -- /home/daniel/iot-arduino-check/arduino-cli compile --fqbn esp32
 
 Dùng firmware [SmartClassroom](firmware/SmartClassroom/SmartClassroom.ino) và Serial Monitor ở 115200 baud. Dòng `DHT20` báo nhiệt độ và độ ẩm. Dòng `Cam bien` chứa ADC, mức sáng và khoảng cách. Thử đèn và cửa sổ từ trang **Điều khiển**, rồi quan sát thiết bị. Bật giám sát từ trang **Điều khiển** để thử PIR và nghe còi khi có chuyển động.
 
-Nếu HC-SR04 không có số đo, xem mã trong dòng `HC-SR04`. `HIGH_BEFORE_TRIGGER` báo ECHO đã cao trước khi kích đo, `NO_RISE` báo chưa thấy cạnh lên, `NO_FALL` báo xung chưa kết thúc trong thời gian chờ. Thử đặt vật phẳng vuông góc trước hai đầu dò ở 20 cm và 40 cm. Ngắt nguồn trước khi chỉnh dây. Với ECHO 5 V, dùng mạch chia áp trước khi đưa tín hiệu vào GPIO21 và nối chung GND.
+Nếu HC-SR04 không có số đo, xem mã trong dòng `HC-SR04`. `HIGH_BEFORE_TRIGGER` báo ECHO đã cao trước khi kích đo, `ECHO_TIMEOUT` báo `pulseIn()` không đo được xung hoàn chỉnh trong 26 ms. Thử đặt vật phẳng vuông góc trước hai đầu dò ở 20 cm và 40 cm. Ngắt nguồn trước khi chỉnh dây. Với ECHO 5 V, dùng mạch chia áp trước khi đưa tín hiệu vào GPIO21 và nối chung GND.
 
 ## Dịch vụ
 
@@ -108,5 +108,5 @@ Xem [hướng dẫn demo NC7–NC9 và kiểm thử tích hợp](docs/huong-dan-
 
 - **CB3** — Che quang trở rồi chiếu sáng theo điều kiện demo. Ghi ADC tại hai vị trí ổn định và điền `CLASSROOM_LIGHT_DARK_ADC` và `CLASSROOM_LIGHT_BRIGHT_ADC` trong `classroom.local.h`. Khi hai mốc chưa hợp lệ, firmware dùng thang ADC 0–4095. Phần trăm biểu thị mức tương đối theo thang này.
 - **NC4 và NC6** — Thử mở và đóng cửa, quan sát tay servo và cánh cửa, sau đó đối chiếu ACK trên dashboard và thông báo ntfy trên điện thoại. Kiểm tra nguồn 5 V nhánh servo và GND chung nếu tay servo đứng yên.
-- **NC7** — Đặt vật phẳng vuông góc lần lượt cách hai mắt cảm biến 20 cm và 40 cm. Ghi 10 mẫu mỗi vị trí ở Serial Monitor 115200, rồi đối chiếu giá trị và thời gian trên dashboard và lịch sử. `NO_RISE` nghĩa là GPIO21 chưa nhận cạnh lên của ECHO. Nếu lỗi lặp lại, ngắt cả USB và nguồn ngoài trước khi kiểm tra GND chung, nguồn cảm biến, dây TRIG và cầu chia áp ECHO theo Phụ lục A của proposal. Khi đo lỗi, khoảng cách là `null` và CB3 vẫn cập nhật ánh sáng.
+- **NC7** — Đặt vật phẳng vuông góc lần lượt cách hai mắt cảm biến 20 cm và 40 cm. Ghi 10 mẫu mỗi vị trí ở Serial Monitor 115200, rồi đối chiếu giá trị và thời gian trên dashboard và lịch sử. `ECHO_TIMEOUT` nghĩa là GPIO21 chưa có xung ECHO hoàn chỉnh trong 26 ms. Nếu lỗi lặp lại, ngắt cả USB và nguồn ngoài trước khi kiểm tra GND chung, nguồn cảm biến, dây TRIG và cầu chia áp ECHO theo Phụ lục A của proposal. Khi đo lỗi, khoảng cách là `null` và CB3 vẫn cập nhật ánh sáng.
 - **NC8** — Chờ PIR sẵn sàng rồi bật giám sát. Kiểm tra tiếng còi khi có chuyển động. Thử tắt còi lúc PIR còn HIGH và kiểm tra chỉ báo chuyển động. Giữ nguồn cho board khi ngắt MQTT để kiểm tra còi tại chỗ, sau đó kết nối lại và đối chiếu số lần phát hiện trong lúc mất mạng.

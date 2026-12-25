@@ -3,7 +3,6 @@
 
 #include <esp32-hal-rmt.h>
 #include <Wire.h>
-#include <esp_adc/adc_oneshot.h>
 #include <cmath>
 #include "classroom_config.h"
 #include "MKE_I2C_DHT20/MKE_I2C_DHT20.h"
@@ -23,21 +22,6 @@ constexpr uint8_t SERVO_PIN = 18;
 
 constexpr bool RGB_COMMON_ANODE = false;
 constexpr bool BUZZER_ACTIVE_HIGH = true;
-adc_oneshot_unit_handle_t lightAdc = nullptr;
-adc_channel_t lightChannel;
-
-// analogRead returns zero for both a valid endpoint and some driver errors.
-bool startLightSensor() {
-  adc_oneshot_unit_init_cfg_t config = {};
-  if (adc_oneshot_io_to_channel(LIGHT_PIN, &config.unit_id, &lightChannel) != ESP_OK ||
-      adc_oneshot_new_unit(&config, &lightAdc) != ESP_OK) return false;
-  const adc_oneshot_chan_cfg_t channel = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_12 };
-  if (adc_oneshot_config_channel(lightAdc, lightChannel, &channel) == ESP_OK) return true;
-  adc_oneshot_del_unit(lightAdc);
-  lightAdc = nullptr;
-  return false;
-}
-
 constexpr int ADC_MAX = 4095;
 #if defined(CLASSROOM_LIGHT_DARK_ADC) && defined(CLASSROOM_LIGHT_BRIGHT_ADC)
 constexpr int LIGHT_DARK_ADC = CLASSROOM_LIGHT_DARK_ADC;
@@ -77,11 +61,12 @@ void startHardware() {
   digitalWrite(TRIG_PIN, LOW);
   pinMode(ECHO_PIN, INPUT);
   pinMode(PIR_PIN, INPUT_PULLDOWN);
-  if (!startLightSensor()) Serial.println("GPIO34 ADC initialization failed.");
+  analogReadResolution(12);
+  analogSetPinAttenuation(LIGHT_PIN, ADC_11db);
 
-  const bool redReady = ledcAttachChannel(RED_PIN, 1000, RGB_BITS, 0);
-  const bool greenReady = ledcAttachChannel(GREEN_PIN, 1000, RGB_BITS, 1);
-  const bool blueReady = ledcAttachChannel(BLUE_PIN, 1000, RGB_BITS, 2);
+  const bool redReady = ledcAttach(RED_PIN, 1000, RGB_BITS);
+  const bool greenReady = ledcAttach(GREEN_PIN, 1000, RGB_BITS);
+  const bool blueReady = ledcAttach(BLUE_PIN, 1000, RGB_BITS);
   const unsigned int off = RGB_COMMON_ANODE ? 255 : 0;
   const bool redOff = redReady && ledcWrite(RED_PIN, off);
   const bool greenOff = greenReady && ledcWrite(GREEN_PIN, off);
@@ -142,14 +127,9 @@ bool pirDetected() {
 }
 
 int readLightAdc() {
-  if (!lightAdc) return -1;
   constexpr int samples = 16;
   unsigned int total = 0;
-  for (int i = 0; i < samples; ++i) {
-    int raw;
-    if (adc_oneshot_read(lightAdc, lightChannel, &raw) != ESP_OK) return -1;
-    total += raw;
-  }
+  for (int i = 0; i < samples; ++i) total += analogRead(LIGHT_PIN);
   return (total + samples / 2) / samples;
 }
 
@@ -172,16 +152,11 @@ DistanceReading readDistance() {
   delayMicroseconds(10);
   digitalWrite(TRIG_PIN, LOW);
 
-  const uint32_t triggerEndedAt = micros();
-  while (digitalRead(ECHO_PIN) == LOW) {
-    if (micros() - triggerEndedAt >= ECHO_TIMEOUT_US) return {DistanceStatus::NO_RISE, 0, NAN};
-  }
-  const uint32_t riseAt = micros();
-  while (digitalRead(ECHO_PIN) == HIGH) {
-    if (micros() - triggerEndedAt >= ECHO_TIMEOUT_US) return {DistanceStatus::NO_FALL, 0, NAN};
-  }
-  const uint32_t echoUs = micros() - riseAt;
-  const float distance = echoUs * 0.01715f;
+  const uint32_t echoUs = pulseIn(ECHO_PIN, HIGH, ECHO_TIMEOUT_US);
+  if (echoUs == 0) return {DistanceStatus::ECHO_TIMEOUT, 0, NAN};
+
+  // ToF là thời gian đi và về nên chia đôi.
+  const float distance = echoUs * 0.0343f / 2;
   if (distance < 2 || distance > 400) return {DistanceStatus::OUT_OF_RANGE, echoUs, NAN};
   return {DistanceStatus::OK, echoUs, distance};
 }
@@ -189,8 +164,7 @@ DistanceReading readDistance() {
 const char *distanceStatusName(DistanceStatus status) {
   switch (status) {
     case DistanceStatus::HIGH_BEFORE_TRIGGER: return "HIGH_BEFORE_TRIGGER";
-    case DistanceStatus::NO_RISE: return "NO_RISE";
-    case DistanceStatus::NO_FALL: return "NO_FALL";
+    case DistanceStatus::ECHO_TIMEOUT: return "ECHO_TIMEOUT";
     case DistanceStatus::OUT_OF_RANGE: return "OUT_OF_RANGE";
     case DistanceStatus::OK: return "OK";
   }

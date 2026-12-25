@@ -1,4 +1,5 @@
 #include "src/classroom.h"
+#include "src/classroom_network.h"
 
 void setup() {
   startClassroom();       // Serial, GPIO, Wi-Fi

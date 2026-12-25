@@ -131,7 +131,7 @@ test('Dashboard shows an unsuccessful attempt and keep its time separate from th
   system.advance(5_000);
   const attemptAt = system.time();
   const { output, archived } = system.ingest(SENSING_TOPIC, {
-    seq: 2, lightAdc: 2800, distanceCm: null, distanceStatus: 'NO_RISE', distanceEchoUs: 0, distanceAttempts: 3
+    seq: 2, lightAdc: 2800, distanceCm: null, distanceStatus: 'ECHO_TIMEOUT', distanceEchoUs: 0, distanceAttempts: 3
   });
   assert.equal(archived.payload.distanceCm, null);
   assert.equal(archived.payload.distanceEchoUs, 0);
@@ -141,7 +141,7 @@ test('Dashboard shows an unsuccessful attempt and keep its time separate from th
   const displayTime = value => new Date(value).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
 
   const distance = actions.rows(output[0], null, null, null, Date)[4].payload;
-  assert.match(distance, /Không nhận được xung ECHO/);
+  assert.match(distance, /Không đo được xung ECHO trong 26 ms/);
   assert.ok(distance.includes(displayTime(attemptAt)));
 });
 

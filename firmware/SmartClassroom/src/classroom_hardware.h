@@ -17,8 +17,7 @@ struct SecurityState {
 
 enum class DistanceStatus {
   HIGH_BEFORE_TRIGGER,
-  NO_RISE,
-  NO_FALL,
+  ECHO_TIMEOUT,
   OUT_OF_RANGE,
   OK
 };

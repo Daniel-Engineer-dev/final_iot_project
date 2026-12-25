@@ -275,7 +275,8 @@
         "y": 100,
         "wires": [
             [
-                "nc1_route"
+                "nc1_route",
+                "mqtt_rx_debug"
             ]
         ]
     },
@@ -293,7 +294,8 @@
         "y": 155,
         "wires": [
             [
-                "nc1_route"
+                "nc1_route",
+                "mqtt_rx_debug"
             ]
         ]
     },
@@ -311,7 +313,8 @@
         "y": 210,
         "wires": [
             [
-                "nc1_route"
+                "nc1_route",
+                "mqtt_rx_debug"
             ]
         ]
     },
@@ -329,7 +332,8 @@
         "y": 265,
         "wires": [
             [
-                "nc1_route"
+                "nc1_route",
+                "mqtt_rx_debug"
             ]
         ]
     },
@@ -347,7 +351,8 @@
         "y": 320,
         "wires": [
             [
-                "nc1_route"
+                "nc1_route",
+                "mqtt_rx_debug"
             ]
         ]
     },
@@ -712,10 +717,11 @@
                 "view"
             ],
             [
-                "classroom_mqtt_out"
+                "classroom_mqtt_out",
+                "mqtt_tx_debug"
             ]
         ],
-        "func": "const now = Date.now();\nconst payload = msg.payload || {};\nconst SECURITY_MAX_AGE_MS = 45_000;\nconst state = flow.get('classroom') || {\n  online: false,\n  securitySynced: false,\n  events: [],\n  sequence: 0,\n  messages: {},\n  pending: {}\n};\n\nconst save = () => flow.set('classroom', state);\nconst report = (area, message) => { state.messages[area] = message; };\nfunction expireCommands() {\n  for (const [area, command] of Object.entries(state.pending)) {\n    if (command.deadline > now && state.online) continue;\n    delete state.pending[area];\n    report(area, state.online ? 'Hết thời gian chờ phản hồi từ ESP32.' : 'Mất kết nối trước khi ESP32 xác nhận.');\n  }\n}\n\nfunction sendCommand(device, change) {\n  expireCommands();\n  if (state.pending[device]) {\n    report(device, 'Đang chờ lệnh trước hoàn thành.');\n    return null;\n  }\n  if (!state.online) {\n    report(device, 'ESP32 đang ngoại tuyến.');\n    return null;\n  }\n  if (device === 'security' && (!state.securitySynced || now - state.security.receivedAt >= SECURITY_MAX_AGE_MS)) {\n    report(device, 'Đang chờ ESP32 cập nhật trạng thái giám sát.');\n    return null;\n  }\n\n  const commandId = now.toString(36) + '-' + (++state.sequence).toString(36);\n  state.pending[device] = { id: commandId, deadline: now + 8000, change };\n  report(device, 'Đã gửi lệnh, đang chờ ESP32 xác nhận.');\n  return {\n    topic: device === 'security' ? 'classroom/security/cmd' : 'classroom/control/cmd',\n    qos: 1,\n    retain: false,\n    payload: { commandId, device, ...change }\n  };\n}\n\nfunction handleAction() {\n  switch (payload.action) {\n    case 'led': {\n      const { color, brightness, on } = payload;\n      if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) &&\n          Number.isInteger(brightness) && brightness >= 0 && brightness <= 100 && typeof on === 'boolean') {\n        return sendCommand('led', { color: color.toLowerCase(), brightness, on });\n      }\n      report('led', 'Kiểm tra màu và độ sáng của đèn.');\n      break;\n    }\n    case 'window':\n      if (typeof payload.open === 'boolean') return sendCommand('window', { open: payload.open, angle: payload.open ? 50 : 0 });\n      break;\n    case 'arm':\n      if (typeof payload.armed === 'boolean') return sendCommand('security', { armed: payload.armed });\n      break;\n    case 'clearMotion':\n      return sendCommand('security', { clear: true });\n  }\n  return null;\n}\n\n\nconst command = handleAction();\nsave();\nreturn [{topic:'refresh'},command];",
+        "func": "const now = Date.now();\nconst input = msg.payload || {};\nconst state = flow.get('classroom') || { online: false, sequence: 0, messages: {}, pending: {} };\nlet device;\nlet change;\n\nswitch (input.action) {\n  case 'led': {\n    const { on, color, brightness } = input;\n    if (typeof on !== 'boolean' || typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) ||\n        !Number.isInteger(brightness) || brightness < 0 || brightness > 100) return null;\n    device = 'led';\n    change = { on, color: color.toLowerCase(), brightness };\n    break;\n  }\n  case 'window':\n    if (typeof input.open !== 'boolean') return null;\n    device = 'window';\n    change = { open: input.open, angle: input.open ? 50 : 0 };\n    break;\n  case 'arm':\n    if (typeof input.armed !== 'boolean') return null;\n    device = 'security';\n    change = { armed: input.armed };\n    break;\n  case 'clearMotion':\n    device = 'security';\n    change = { clear: true };\n    break;\n  default:\n    return null;\n}\n\nfunction reply(text, command = null) {\n  state.messages[device] = text;\n  flow.set('classroom', state);\n  return [{ topic: 'refresh' }, command];\n}\n\nif (!state.online || now - state.lastSeen > 20000) return reply('ESP32 đang ngoại tuyến.');\nif (state.pending[device]?.deadline > now) return reply('Đang chờ lệnh trước hoàn thành.');\nif (device === 'security' && (!state.securitySynced || now - state.security.receivedAt >= 45000)) {\n  return reply('Đang chờ ESP32 cập nhật trạng thái giám sát.');\n}\n\nconst commandId = now.toString(36) + '-' + (++state.sequence).toString(36);\nstate.pending[device] = { id: commandId, deadline: now + 8000, change };\nreturn reply('Đã gửi lệnh, đang chờ ESP32 xác nhận.', {\n  topic: device === 'security' ? 'classroom/security/cmd' : 'classroom/control/cmd',\n  payload: { commandId, device, ...change },\n  qos: 1,\n  retain: false\n});",
         "outputs": 2
     },
     {
@@ -1445,7 +1451,7 @@
         "x": 1510,
         "y": 290,
         "name": "CB1, CB3, NC7 · Cập nhật số đo",
-        "func": "const state = flow.get('classroom');\nconst payload = msg.payload;\nconst distanceErrors = {\n  HIGH_BEFORE_TRIGGER: 'ECHO đã ở mức cao trước khi kích đo',\n  NO_RISE: 'Không nhận được xung ECHO',\n  NO_FALL: 'Xung ECHO không kết thúc',\n  OUT_OF_RANGE: 'Ngoài dải 2–400 cm',\n  INVALID_READING: 'Số đo khoảng cách không hợp lệ'\n};\nconst {receivedAt} = payload;\nif (payload.kind === 'environment') state.cb1 = payload;\nif (payload.kind === 'sensing') {\n  if (payload.lightAdc !== undefined || payload.lightPercent !== undefined) {\n    state.lightMeasurement = { adc: payload.lightAdc, percent: payload.lightPercent,\n      calibrated: payload.lightCalibrated, receivedAt };\n  }\n  if (payload.distanceCm !== undefined) {\n    const previous = state.distanceMeasurement;\n    const validAt = Number.isFinite(previous?.value) ? previous.receivedAt : previous?.lastValidAt;\n    state.distanceMeasurement = {\n      value: payload.distanceCm, receivedAt, lastValidAt: payload.distanceCm === null ? validAt : receivedAt,\n      status: payload.distanceStatus, error: distanceErrors[payload.distanceStatus],\n      echoUs: payload.distanceEchoUs, attempts: payload.distanceAttempts\n    };\n  }\n}\nflow.set('classroom', state);\nreturn msg;",
+        "func": "const state = flow.get('classroom');\nconst payload = msg.payload;\nconst distanceErrors = {\n  HIGH_BEFORE_TRIGGER: 'ECHO đã ở mức cao trước khi kích đo',\n  NO_RISE: 'Không nhận được xung ECHO',\n  NO_FALL: 'Xung ECHO không kết thúc',\n  ECHO_TIMEOUT: 'Không đo được xung ECHO trong 26 ms',\n  OUT_OF_RANGE: 'Ngoài dải 2–400 cm',\n  INVALID_READING: 'Số đo khoảng cách không hợp lệ'\n};\nconst {receivedAt} = payload;\nif (payload.kind === 'environment') state.cb1 = payload;\nif (payload.kind === 'sensing') {\n  if (payload.lightAdc !== undefined || payload.lightPercent !== undefined) {\n    state.lightMeasurement = { adc: payload.lightAdc, percent: payload.lightPercent,\n      calibrated: payload.lightCalibrated, receivedAt };\n  }\n  if (payload.distanceCm !== undefined) {\n    const previous = state.distanceMeasurement;\n    const validAt = Number.isFinite(previous?.value) ? previous.receivedAt : previous?.lastValidAt;\n    state.distanceMeasurement = {\n      value: payload.distanceCm, receivedAt, lastValidAt: payload.distanceCm === null ? validAt : receivedAt,\n      status: payload.distanceStatus, error: distanceErrors[payload.distanceStatus],\n      echoUs: payload.distanceEchoUs, attempts: payload.distanceAttempts\n    };\n  }\n}\nflow.set('classroom', state);\nreturn msg;",
         "outputs": 1,
         "wires": [
             [
@@ -1470,5 +1476,35 @@
                 "to_ntfy"
             ]
         ]
+    },
+    {
+        "id": "mqtt_rx_debug",
+        "type": "debug",
+        "z": "tab0",
+        "name": "Xem bản tin ESP32",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "x": 540,
+        "y": 365,
+        "wires": []
+    },
+    {
+        "id": "mqtt_tx_debug",
+        "type": "debug",
+        "z": "tab0",
+        "name": "Xem lệnh gửi ESP32",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "x": 1400,
+        "y": 610,
+        "wires": []
     }
 ]
