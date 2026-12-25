@@ -16,7 +16,7 @@ Chạy lại `npm start`. Xem [README](README.md) để khởi động Eclipse M
 ## 3. Kiểm tra từ dashboard
 
 - **NC1 và NC2** — Đợi ESP32 gửi mẫu. Vào **Lịch sử và email**, kiểm tra giờ đồng bộ, rồi chọn ngày và số đo để đối chiếu với `device_history` trong Atlas.
-- **NC5** — Mở `/dang-nhap`, thử đăng ký tài khoản có quyền xem. Đăng xuất rồi đăng nhập lại để xác nhận tài khoản đã được lưu. Dùng tài khoản điều khiển riêng đã cấu hình trong `.env` để kiểm tra thao tác điều khiển. Trong Atlas, xác nhận tên và quyền tài khoản trong `accounts` mà không sao chép trường mật khẩu đã băm.
+- **NC5** — Đăng ký tại /dang-nhap, đăng xuất và đăng nhập lại. Kiểm tra collection accounts và thử điều khiển bằng tài khoản vừa tạo.
 
 `NC5_LOCAL_ACCOUNTS=1` dành cho lượt thử riêng dùng tệp cục bộ. Bỏ tùy chọn đó khi thử tài khoản Atlas.
 

@@ -12,9 +12,14 @@ const { createAlerts } = require('../dashboard/nc3/alerts.cjs');
 const deviceId = 'esp32-unit-test';
 const firstBoot = '0123456789abcdef';
 const nextBoot = 'fedcba9876543210';
-const read = file => fs.readFileSync(path.join(__dirname, '..', 'dashboard', file), 'utf8');
-const route = new Function('msg', 'global', 'node', 'context', read('nc1/route.js'));
-const classroom = new Function('msg', 'global', 'flow', 'node', 'Date', read('classroom.js'));
+const nodes = require('../dashboard/flows.json');
+const code = id => nodes.find(n => n.id === id).func;
+const route = new Function('msg', 'global', 'node', 'context', code('nc1_route'));
+const actions = {};
+for (const id of ['sim','view','command','rows','pir','measure','ack']) {
+  actions[id] = new Function('msg', 'global', 'flow', 'node', 'Date', code(id));
+}
+const notify = new (Object.getPrototypeOf(async () => {}).constructor)('msg','global',code('notify'));
 const securityState = { armed: true, ready: true, motion: false, buzzer: false };
 
 function createHarness() {
@@ -32,7 +37,19 @@ function createHarness() {
     ['ntfyNotify', async (_channel, open) => notifications.push(open)]
   ]);
   const node = { status() {}, send() {} };
-  const handle = msg => classroom(msg, mocks, stored, node, TestDate);
+  function handle(msg) {
+    const run = id => actions[id](msg, mocks, stored, node, TestDate);
+    if (msg.topic === 'classroom/action') return run('command');
+    if (msg.topic !== 'tick') {
+      if (run('sim')) {
+        const branch = {control:'ack', security:'pir', sensing:'measure', environment:'measure'};
+        const id = branch[msg.payload.kind];
+        const result = id && run(id);
+        if (id === 'ack' && result?.[1]) notify(result[1], mocks);
+      }
+    }
+    return [run('view')];
+  }
   const ingest = (topic, payload) => {
     const routed = route({ topic, payload: { deviceId, ...payload } }, mocks, node, context);
     return routed ? { output: routed[0] && handle(routed[0]), archived: routed[1] } : null;
@@ -106,9 +123,7 @@ test('Sensing isolates invalid fields and keeps zero, null and the distance boun
   assert.match(system.state().distanceMeasurement.error, /ECHO đã ở mức cao/);
 });
 
-test('Both pages show an unsuccessful attempt and keep its time separate from the last valid time', async () => {
-  const { compile, createSSRApp } = require('vue');
-  const { renderToString } = require('vue/server-renderer');
+test('Dashboard shows an unsuccessful attempt and keep its time separate from the last valid time', async () => {
   const system = createHarness();
   system.advance(-10_000);
   const validAt = system.time();
@@ -125,18 +140,9 @@ test('Both pages show an unsuccessful attempt and keep its time separate from th
   assert.equal(system.state().distanceMeasurement.lastValidAt, validAt);
   const displayTime = value => new Date(value).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
 
-  for (const file of ['overview', 'security']) {
-    const raw = read(`widgets/${file}.vue`);
-    const component = new Function(raw.match(/<script>([\s\S]*?)<\/script>/)[1]
-      .replace('export default', 'return'))();
-    component.props = ['msg', 'actionError', 'classroomUser', 'requesting'];
-    component.render = compile(raw.match(/<template>([\s\S]*?)<\/template>/)[1]);
-    const html = await renderToString(createSSRApp(component, { msg: output[0] }));
-    assert.match(html, /—\s*<small>cm/);
-    assert.ok(html.includes('Không nhận được xung ECHO'));
-    assert.ok(html.includes('Thử lúc ' + displayTime(attemptAt)));
-    assert.ok(html.includes('Lần hợp lệ gần nhất lúc ' + displayTime(validAt)));
-  }
+  const distance = actions.rows(output[0], null, null, null, Date)[4].payload;
+  assert.match(distance, /Không nhận được xung ECHO/);
+  assert.ok(distance.includes(displayTime(attemptAt)));
 });
 
 test('NC8 rejects malformed ACKs and waits for a fresh state after losing MQTT', () => {

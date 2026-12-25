@@ -17,8 +17,9 @@ for (const file of ['.env', '.env.nc1', '.env.nc3']) {
   if (fs.existsSync(environment)) process.loadEnvFile(environment);
 }
 
+process.env.MQTT_PORT ||= '1883';
 const userDir = path.resolve(root, process.env.CLASSROOM_RUNTIME || '.runtime/classroom');
-const flowFile = path.join(userDir, 'flows.json');
+const flowFile = path.join(__dirname, 'flows.json');
 const database = process.env.NC1_MONGODB_DB || 'smart_classroom';
 const nc1Archive = createArchive({
   uri: process.env.NC1_MONGODB_URI,
@@ -38,13 +39,10 @@ const auth = createAuth({
   uri: process.env.NC5_LOCAL_ACCOUNTS === '1' ? undefined :
     process.env.NC5_MONGODB_URI || process.env.NC1_MONGODB_URI,
   database: process.env.NC5_MONGODB_DB || database,
-  directory: userDir,
-  operatorUsername: process.env.NC5_OPERATOR_USER,
-  operatorPassword: process.env.NC5_OPERATOR_PASSWORD
+  directory: userDir
 });
 
 fs.mkdirSync(userDir, { recursive: true });
-fs.writeFileSync(flowFile, JSON.stringify(require('./flows.cjs')(), null, 2) + '\n');
 
 const port = Number(process.env.PORT || 1888);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT không hợp lệ');
@@ -62,31 +60,12 @@ app.disable('x-powered-by');
 server.on('request', app);
 
 auth.mount(app);
-// Reject remote and non-text uploads before Node-RED's HTTP body parsers run.
-app.post('/sensing/light', (req, res, next) => {
-  if (req.socket.remoteAddress !== '127.0.0.1' || req.headers['x-forwarded-for'] || req.headers.origin ||
-      !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host)) return res.sendStatus(403);
-  if (!req.is('text/plain') || req.headers['x-light-source'] !== 'usb') return res.sendStatus(400);
-  next();
-});
 app.use('/api/nc2/history', auth.requireUser);
 mountChat(app, {
   auth, getState: () => RED.nodes.getNode('sim')?.context().flow.get('classroom'),
   archive: nc1Archive, apiKey: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL
 });
-const actions = new Set(['led', 'window', 'arm', 'clearMotion', 'ntfy', 'email', 'testEmail']);
-app.get('/api/classroom/settings', auth.requireOperator, (_req, res) => {
-  res.set('Cache-Control', 'no-store').json({ ntfyTopic: ntfy.load(), emailAddress: nc3Alerts.snapshot().address });
-});
-app.post('/api/classroom/action', auth.requireOperator, auth.requireCsrf, express.json({ limit: '4kb' }), (req, res) => {
-  if (!actions.has(req.body?.action)) return res.status(400).json({ error: 'Lệnh không hợp lệ.' });
-  const controller = RED.nodes.getNode('sim');
-  if (!controller) return res.status(503).json({ error: 'Node-RED đang khởi tạo.' });
-  controller.receive({ topic: 'classroom/action', payload: req.body });
-  return res.status(202).json({ accepted: true });
-});
-
-RED.init(server, { userDir, flowFile, httpAdminRoot: '/editor', httpNodeRoot: '/',
+RED.init(server, { userDir, flowFile, flowFilePretty: true, httpAdminRoot: '/editor', httpNodeRoot: '/',
   nodesDir: path.join(root, 'node_modules', '@flowfuse', 'node-red-dashboard'),
   adminAuth: editorAvailable ? {
     type: 'credentials',
@@ -95,7 +74,7 @@ RED.init(server, { userDir, flowFile, httpAdminRoot: '/editor', httpNodeRoot: '/
   dashboard: { middleware: auth.dashboardMiddleware, ioMiddleware: auth.ioMiddleware, maxHttpBufferSize: 16384 },
   functionGlobalContext: {
     nc1Normalize: normalize, nc1Archive, nc2History: nc1Archive.history, nc3Alerts,
-    ntfyNotify: ntfy.notify, ntfySettings: ntfy, classroomAuth: auth
+    ntfyNotify: ntfy.notify, ntfySettings: ntfy
   }
 });
 app.use('/editor', (req, res, next) => {

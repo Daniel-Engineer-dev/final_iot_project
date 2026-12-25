@@ -56,38 +56,12 @@ function originMatchesHost(origin, host) {
   }
 }
 
-function createAuth({ uri, database = 'smart_classroom', directory, operatorUsername, operatorPassword,
+function createAuth({ uri, database = 'smart_classroom', directory,
   ttlMs = 12 * 60 * 60 * 1000 }) {
   const sessions = new Map();
-  const sockets = new Map();
   const attempts = new Map();
-  const operator = username(operatorUsername);
-  if ((operatorUsername || operatorPassword) && (!operator || !password(operatorPassword))) {
-    throw new Error('Cấu hình tài khoản điều khiển không hợp lệ.');
-  }
   const store = createAccountStore({ uri, database, directory });
-  let initialization;
-  let dummyHash;
-
-  function initialize() {
-    initialization ??= (async () => {
-      dummyHash ??= await bcrypt.hash(token(), bcryptCost);
-      if (!operator) return;
-      const current = await store.find(operator);
-      if (current) {
-        if (current.role !== 'operator') console.warn('Tên tạo sẵn cho người điều khiển đã được sử dụng. Hãy cấu hình tên khác.');
-        return;
-      }
-      if (!await store.create({ _id: operator, role: 'operator', passwordHash: await bcrypt.hash(operatorPassword, bcryptCost),
-        createdAt: new Date() })) {
-        console.warn('Không tạo được tài khoản điều khiển vì tên đăng nhập vừa được sử dụng.');
-      }
-    })().catch(err => {
-      initialization = undefined;
-      throw err;
-    });
-    return initialization;
-  }
+  const dummyHash = bcrypt.hashSync(token(), bcryptCost);
 
   function revoke(id) {
     const session = sessions.get(id);
@@ -114,7 +88,7 @@ function createAuth({ uri, database = 'smart_classroom', directory, operatorUser
     revoke(cookieFrom(req, sessionCookie));
     if (sessions.size >= 1000) revoke(sessions.keys().next().value);
     const id = token();
-    const user = { username: account._id, role: account.role };
+    const user = { username: account._id };
     const session = { user, csrfToken: token(), expiresAt: Date.now() + ttlMs, sockets: new Set() };
     session.expiry = setTimeout(() => revoke(id), ttlMs);
     session.expiry.unref();
@@ -130,13 +104,6 @@ function createAuth({ uri, database = 'smart_classroom', directory, operatorUser
     req.classroomUser = session.user;
     res.set('Cache-Control', 'no-store');
     next();
-  }
-
-  function requireOperator(req, res, next) {
-    return requireUser(req, res, () => {
-      if (req.classroomUser.role !== 'operator') return jsonError(res, 403, 'Tài khoản chỉ có quyền xem.');
-      next();
-    });
   }
 
   function requireCsrf(req, res, next) {
@@ -181,16 +148,10 @@ function createAuth({ uri, database = 'smart_classroom', directory, operatorUser
     const session = sessionById(id);
     if (!session || (origin && !originMatchesHost(origin, host))) return next(new Error(unauthenticated));
 
-    socket.once('disconnect', () => {
-      session.sockets.delete(socket);
-      sockets.delete(socket.id);
-    });
+    socket.once('disconnect', () => session.sockets.delete(socket));
     session.sockets.add(socket);
-    sockets.set(socket.id, id);
-    socket.use(([event], proceed) => {
+    socket.use((packet, proceed) => {
       if (!sessionById(id)) return socket.disconnect(true);
-      // This dashboard sends browser actions through authenticated HTTP routes.
-      if (['widget-send', 'widget-action', 'widget-change'].includes(event)) return proceed(new Error('Không hỗ trợ thao tác này.'));
       proceed();
     });
     next();
@@ -233,9 +194,8 @@ function createAuth({ uri, database = 'smart_classroom', directory, operatorUser
       if (!name || !password(secret) || req.body?.confirmation !== secret) {
         return jsonError(res, 400, 'Kiểm tra tên đăng nhập, độ dài mật khẩu và phần xác nhận.');
       }
-      await initialize();
-      if (name === operator || await store.find(name)) return jsonError(res, 409, 'Tên đăng nhập đã được sử dụng.');
-      const account = { _id: name, role: 'viewer', passwordHash: await bcrypt.hash(secret, bcryptCost), createdAt: new Date() };
+      if (await store.find(name)) return jsonError(res, 409, 'Tên đăng nhập đã được sử dụng.');
+      const account = { _id: name, passwordHash: await bcrypt.hash(secret, bcryptCost), createdAt: new Date() };
       if (!await store.create(account)) return jsonError(res, 409, 'Tên đăng nhập đã được sử dụng.');
       return signIn(req, res.status(201), account);
     }));
@@ -243,10 +203,9 @@ function createAuth({ uri, database = 'smart_classroom', directory, operatorUser
       const name = username(req.body?.username);
       const secret = req.body?.password;
       if (!name || !password(secret)) return jsonError(res, 401, 'Tên đăng nhập hoặc mật khẩu chưa đúng.');
-      await initialize();
       const account = await store.find(name);
       if (!await bcrypt.compare(secret, account?.passwordHash || dummyHash) ||
-          !account || !['operator', 'viewer'].includes(account.role)) {
+          !account) {
         return jsonError(res, 401, 'Tên đăng nhập hoặc mật khẩu chưa đúng.');
       }
       return signIn(req, res, account);
@@ -259,8 +218,7 @@ function createAuth({ uri, database = 'smart_classroom', directory, operatorUser
     });
   }
 
-  return { mount, requireUser, requireOperator, requireCsrf, dashboardMiddleware, ioMiddleware,
-    roleForSocket: socket => sessionById(sockets.get(socket))?.user.role,
+  return { mount, requireUser, requireCsrf, dashboardMiddleware, ioMiddleware,
     async close() {
       for (const id of sessions.keys()) revoke(id);
       await store.close();

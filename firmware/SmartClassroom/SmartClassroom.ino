@@ -1,10 +1,15 @@
-void startClassroom();
-void updateClassroom();
+#include "src/classroom.h"
 
 void setup() {
-  startClassroom();
+  startClassroom();       // Serial, GPIO, Wi-Fi
 }
 
 void loop() {
-  updateClassroom();
+  const uint32_t now = millis();
+  maintainConnection(now); // Kết nối lại Wi-Fi và MQTT khi cần
+  processCommand();        // LED, cửa sổ và chế độ giám sát
+  monitorMotion(now);      // PIR và còi hoạt động cả khi mất mạng
+  syncDevices(now);        // Báo trạng thái thiết bị cho Node-RED
+  sampleSensors(now);      // DHT20, quang trở và HC-SR04
+  delay(5);
 }

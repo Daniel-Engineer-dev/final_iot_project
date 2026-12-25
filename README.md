@@ -5,11 +5,11 @@ ESP32 đọc DHT20, quang trở, HC-SR04 và PIR. Node-RED kết nối Eclipse M
 ## Chạy dự án
 
 1. Cài Node.js 22 trở lên và [Eclipse Mosquitto 2.x](https://mosquitto.org/download/), gồm công cụ `mosquitto_passwd`. Trên Windows, bộ cài mặc định ở `C:/Program Files/mosquitto`. Nếu cài ở chỗ khác, thêm thư mục vào PATH hoặc điền hai đường dẫn trong `.env.example`. Chạy `npm ci` trong thư mục dự án.
-2. Sao chép `.env.example` thành `.env`. Tạo mật khẩu riêng cho `NC5_OPERATOR_PASSWORD` và `NODE_RED_ADMIN_PASSWORD`. Tài khoản tự đăng ký trên dashboard có quyền xem.
+2. Sao chép `.env.example` thành `.env`. Đặt NODE_RED_ADMIN_USER và NODE_RED_ADMIN_PASSWORD (tối thiểu 12 ký tự) cho Editor. Mọi tài khoản dashboard đăng nhập đều được điều khiển thiết bị, kể cả tài khoản trước đây chỉ xem.
 3. Kết nối ESP32 với Wi-Fi 2,4 GHz có đường tới máy chạy MQTT. Điền IPv4 của máy chủ vào `CB1_MQTT_LAN_IP`. Nếu dùng Windows Mobile hotspot, chạy `ipconfig` để xác nhận IPv4 của card Wi-Fi Direct đang cấp mạng cho ESP32.
 4. Chạy `npm run mqtt` ở terminal thứ nhất. Lệnh khởi động Mosquitto với hai địa chỉ nghe. Node-RED vào `127.0.0.1` và ESP32 vào địa chỉ Wi-Fi đã cấu hình, dùng tài khoản `cb1-device` với mật khẩu tại `.runtime/cb1-mqtt-password.txt`. Dự án dùng lại mật khẩu đã có. Nếu cổng MQTT đang bận, dừng broker cũ trước khi chạy. Giữ cổng MQTT trong mạng nội bộ.
 5. Mở `firmware/SmartClassroom/SmartClassroom.ino` trong Arduino IDE, chọn **DOIT ESP32 DEVKIT V1**. Sao chép `classroom.example.h` thành `classroom.local.h` cạnh sketch. Điền tên và mật khẩu Wi-Fi, IPv4 máy chạy broker, và mật khẩu MQTT bước 4. Giữ hai cổng MQTT giống nhau. Nạp sketch và mở Serial Monitor ở 115200 baud.
-6. Chạy `npm start` ở terminal thứ hai. Mở địa chỉ dashboard in ra trong terminal và đăng nhập bằng tài khoản điều khiển trong `.env`.
+6. Chạy `npm start` ở terminal thứ hai. Mở địa chỉ dashboard in ra trong terminal và chọn **Tạo tài khoản** hoặc đăng nhập bằng tài khoản Atlas. Nút Đăng xuất nằm ở cuối trang Tổng quan.
 
 Mặc định dashboard ở [127.0.0.1:1888/dashboard](http://127.0.0.1:1888/dashboard/). Đặt `CLASSROOM_HOST` là IPv4 của máy chạy Node-RED nếu các thành viên truy cập qua Wi-Fi chung. Editor dùng đường dẫn `/editor/`, chỉ mở trên chính máy chạy Node-RED và cần tài khoản Editor riêng.
 
@@ -48,19 +48,40 @@ Mạch đang dùng DHT20 I²C cho CB1. Bản thuyết minh ban đầu ghi DHT22 
 
 Nối AO của quang trở LM393 vào GPIO34, dùng 3V3 và GND. Khi chạy [SmartClassroom](firmware/SmartClassroom/SmartClassroom.ino), ESP32 lấy trung bình 16 lần đọc ADC 12 bit mỗi 5 giây. Bản tin MQTT `classroom/sensing/telemetry` gồm `deviceId`, `seq`, `lightAdc`, `lightPercent` và `distanceCm`. Nếu bộ ADC báo lỗi, cả hai trường ánh sáng là `null`. Khoảng cách vẫn được gửi độc lập.
 
-1. Mở **Tổng quan** hoặc **Giám sát** sau khi đăng nhập. Che rồi chiếu sáng cảm biến, giữ mỗi trạng thái ít nhất một chu kỳ. Đối chiếu dòng `Cam bien` trên Serial Monitor với bản tin MQTT, ADC, phần trăm và giờ nhận trên dashboard.
+1. Mở **Tổng quan** sau khi đăng nhập. Che rồi chiếu sáng cảm biến, giữ mỗi trạng thái ít nhất một chu kỳ. Đối chiếu dòng `Cam bien` trên Serial Monitor với bản tin MQTT, ADC, phần trăm và giờ nhận trên dashboard.
 2. Ghi ADC khi sáng và khi tối. Trong `firmware/SmartClassroom/classroom.local.h`, đặt `#define CLASSROOM_LIGHT_BRIGHT_ADC 4095` và `#define CLASSROOM_LIGHT_DARK_ADC 0` trên hai dòng riêng, thay các số mặc định bằng hai số đo thực tế rồi nạp lại. Hai mốc phải khác nhau và trong khoảng 0–4095. Hỗ trợ cả hai chiều ADC. Mức sáng tương đối được giới hạn trong 0–100%, không phải lux.
 3. Khi ESP32 ngoại tuyến hoặc mẫu MQTT đã cũ từ 15 giây, dashboard ghi rõ thời điểm nhận gần nhất. Nếu có lỗi đọc, dashboard báo thiếu số đo. Chân analog để hở vẫn có thể trả ADC hợp lệ nên cần kiểm tra phản ứng khi che và chiếu sáng.
 
-### Thử riêng qua USB
+### Đọc code để vấn đáp
 
-- Nạp [esp32-light](firmware/esp32-light/esp32-light.ino) để kiểm tra riêng GPIO34 ở 115200 baud, hai dòng ADC mỗi giây. Đóng Serial Monitor. Đặt `CLASSROOM_HOST` thành `127.0.0.1`, chạy `npm start`, rồi `npm run light` ở terminal khác. Cần `uv` để cài pyserial và PyUSB. Nếu đổi `PORT`, đặt cùng giá trị cho hai lệnh.
-- Trình đọc tự tìm một CP2102 và thử kết nối lại sau 2 giây. Có thể chọn cổng bằng `LIGHT_PORT=/dev/ttyUSB0 npm run light`. Node-RED chỉ nhận `POST /sensing/light` trực tiếp trên localhost với `X-Light-Source: usb` và một số ADC dạng `text/plain`. USB mặc định dùng mốc tối 0 và sáng 4095 như firmware. Khi hiệu chỉnh, đặt `LIGHT_BRIGHT_ADC` và `LIGHT_DARK_ADC` trong `.env` trùng hai mốc của firmware rồi khởi động lại Node-RED.
-- Dashboard ưu tiên mẫu MQTT còn mới khi thiết bị trực tuyến. Mẫu USB chỉ dùng để xem thử, được ẩn ở lần cập nhật khi đã quá 3 giây và không thay đổi trạng thái kết nối, quyền điều khiển hay lịch sử MQTT. Dừng trình đọc bằng Ctrl+C và nạp lại SmartClassroom để chạy chung.
+Mở /editor/ trên máy chủ. Deploy lưu trực tiếp vào dashboard/flows.json. Các thành viên export từng tab rồi ghép và kiểm tra bản chung trước khi nộp.
+
+| Tab | Đường đi của dữ liệu |
+| --- | --- |
+| Số đo | CB1, CB3, NC7. MQTT In → kiểm tra JSON → Switch theo loại → Text trên Tổng quan. |
+| LED và cửa | CB2, NC4. Nút bấm → gắn commandId → MQTT Out → chờ ACK tối đa 8 giây. NC6 chỉ gửi ntfy sau ACK cửa hợp lệ. |
+| Giám sát | NC8. Bật giám sát ở Điều khiển → ESP32 xử lý PIR và còi → xem sự kiện trên Tổng quan. |
+| Lưu và tra cứu | NC1, NC2. Bản ghi có giờ nhận → Atlas → truy vấn theo ngày → biểu đồ. |
+| Email | NC3. Nhiệt độ vượt ngưỡng → Gmail. Ngưỡng phục hồi thấp hơn 1 °C và thời gian chờ gửi lại là 5 phút. |
+| Hỏi đáp | NC9. Câu hỏi + dữ liệu hiện tại hoặc khoảng ngày đã chọn → Gemini → câu trả lời. |
+| Tài khoản | NC5. Đăng ký → bcrypt → Atlas. Đăng nhập tạo phiên. Đăng xuất hủy phiên và ngắt socket. |
+
+Đọc loop() trong sketch trước, rồi tìm từng hàm trong src/classroom.cpp. Mã GPIO nằm trong src/classroom_hardware.cpp. Node-RED dùng dashboard/start.cjs để nạp cấu hình, gắn xác thực và khởi tạo dịch vụ. Các thư mục auth, nc1, nc2, nc3 và chat chứa logic bên máy chủ. Mở Function và Template trong Editor để xem mã từng node.
+
+### Windows dùng Ubuntu WSL
+
+Nếu Windows chặn Mosquitto, đặt MQTT_WSL_DIR bằng đường dẫn Linux có sbin/mosquitto và bin/mosquitto_passwd. Máy phát triển đã đặt sẵn trong .env. Node-RED dùng 127.0.0.1 cổng 1883. ESP32 vào cổng 1883 của hotspot. Lệnh npm run mqtt chuyển kết nối này tới cổng xác thực 1884 trong WSL.
+
+Khi Windows báo XTENSA_GNU_CONFIG, điền classroom.local.h rồi biên dịch bằng Ubuntu WSL đã chuẩn bị trên máy này. Chạy từ PowerShell trong thư mục dự án. Sau khi biên dịch thành công, thay COM4 bằng cổng thực của ESP32 và đóng Serial Monitor trước lệnh upload.
+
+~~~powershell
+wsl -d Ubuntu -- /home/daniel/iot-arduino-check/arduino-cli compile --fqbn esp32:esp32:esp32doit-devkit-v1 --output-dir .runtime/esp32-build firmware/SmartClassroom
+& "$env:LOCALAPPDATA/Programs/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe" upload -p COM4 --fqbn esp32:esp32:esp32doit-devkit-v1 --input-dir .runtime/esp32-build firmware/SmartClassroom
+~~~
 
 ## Chẩn đoán trên SmartClassroom
 
-Dùng firmware [SmartClassroom](firmware/SmartClassroom/SmartClassroom.ino) và Serial Monitor ở 115200 baud. Dòng `DHT20` báo nhiệt độ và độ ẩm. Dòng `Cam bien` chứa ADC, mức sáng và khoảng cách. Thử đèn và cửa sổ từ trang **Điều khiển**, rồi quan sát thiết bị. Bật giám sát từ trang **Giám sát** để thử PIR và nghe còi khi có chuyển động.
+Dùng firmware [SmartClassroom](firmware/SmartClassroom/SmartClassroom.ino) và Serial Monitor ở 115200 baud. Dòng `DHT20` báo nhiệt độ và độ ẩm. Dòng `Cam bien` chứa ADC, mức sáng và khoảng cách. Thử đèn và cửa sổ từ trang **Điều khiển**, rồi quan sát thiết bị. Bật giám sát từ trang **Điều khiển** để thử PIR và nghe còi khi có chuyển động.
 
 Nếu HC-SR04 không có số đo, xem mã trong dòng `HC-SR04`. `HIGH_BEFORE_TRIGGER` báo ECHO đã cao trước khi kích đo, `NO_RISE` báo chưa thấy cạnh lên, `NO_FALL` báo xung chưa kết thúc trong thời gian chờ. Thử đặt vật phẳng vuông góc trước hai đầu dò ở 20 cm và 40 cm. Ngắt nguồn trước khi chỉnh dây. Với ECHO 5 V, dùng mạch chia áp trước khi đưa tín hiệu vào GPIO21 và nối chung GND.
 
@@ -69,17 +90,17 @@ Nếu HC-SR04 không có số đo, xem mã trong dòng `HC-SR04`. `HIGH_BEFORE_T
 | Chức năng | Cấu hình |
 | --- | --- |
 | NC1, NC2 và NC5 | Điền `NC1_MONGODB_URI` và `NC1_MONGODB_DB` cho Atlas. Máy chạy Node-RED cần có IP trong Access List. Node-RED giữ bản ghi chưa gửi trong hàng đợi cục bộ khi Atlas gián đoạn. |
-| NC3 | Điền `NC3_GMAIL_USER` và `NC3_GMAIL_APP_PASSWORD`. Tài khoản điều khiển dùng trang **Lịch sử và email** để chọn địa chỉ nhận, ngưỡng và gửi thử. |
+| NC3 | Điền `NC3_GMAIL_USER` và `NC3_GMAIL_APP_PASSWORD`. Dùng trang **Lịch sử và email** để chọn địa chỉ nhận, ngưỡng và gửi thử. |
 | NC6 | Trong **Điều khiển**, đặt tên kênh ntfy dài và khó đoán rồi đăng ký đúng tên kênh trên điện thoại. Có thể cấu hình `NTFY_TOKEN` nếu kênh yêu cầu xác thực. Thông báo được gửi khi ESP32 xác nhận lệnh servo. |
 | NC9 | Chatbot trả số đo, đơn vị và thời điểm từ dữ liệu hệ thống. Điền `GEMINI_API_KEY` để dùng thêm Gemini. Khi thiếu dữ liệu, chatbot báo phần còn thiếu. |
 
-Có thể chạy tạm tài khoản cục bộ bằng `NC5_LOCAL_ACCOUNTS=1` trong lúc kiểm tra trên máy. Xóa cấu hình đó khi chuyển NC5 sang Atlas. Giữ `.env`, `.runtime` và `classroom.local.h` trên máy. Node-RED tạo lại flow từ mã nguồn trong `dashboard/` mỗi lần khởi động. Để giữ thay đổi làm bằng Editor, hãy export flow riêng trước khi khởi động lại.
+Có thể chạy tạm tài khoản cục bộ bằng `NC5_LOCAL_ACCOUNTS=1` trong lúc kiểm tra trên máy. Xóa cấu hình đó khi chuyển NC5 sang Atlas. Giữ `.env`, `.runtime` và `classroom.local.h` trên máy. Bấm Deploy trong Editor để lưu thay đổi.
 
 MQTT sử dụng `classroom/env/telemetry`, `classroom/sensing/telemetry`, `classroom/control/cmd`, `classroom/control/state`, `classroom/security/cmd`, `classroom/security/event` và `classroom/device/availability`. Lệnh điều khiển và phản hồi được đối chiếu bằng `commandId`.
 
 Hai topic số đo dùng `deviceId`, `bootId` và `seq` để nhận diện mẫu trong mỗi lần khởi động ESP32. Khi MQTT QoS 1 gửi lại cùng một mẫu, NC1 chỉ lưu một bản và dashboard giữ giờ nhận đầu tiên. Firmware cũ thiếu `bootId` vẫn gửi được dữ liệu nhưng không có bảo đảm này.
 
-NC9 hiểu “tối qua” và “tối nay” là từ 18 giờ đến trước 0 giờ ngày kế tiếp theo giờ Việt Nam. “Nhiệt độ hôm qua so với hiện tại?” trả thống kê hôm qua kèm số đo mới nhất và thời điểm nhận. Mẫu cũ được ghi rõ. Chạy `npm test` để kiểm tra xử lý bản tin, lịch sử và chatbot mà không cần nối mạch.
+NC9 dùng bộ chọn ngày khi bật **Hỏi dữ liệu lịch sử**. Chạy `npm test` để kiểm tra xử lý bản tin, lịch sử và chatbot mà không cần nối mạch.
 
 ## Kiểm tra với mạch
 

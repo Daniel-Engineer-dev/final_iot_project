@@ -1,6 +1,6 @@
 # NC1 · Lưu lịch sử thiết bị lên MongoDB
 
-NC1 nằm trong tab [Quốc Việt · CB1, NC1–NC3](http://127.0.0.1:1888/editor/#flow/viet). Node nhận MQTT chuyển bản tin vào **NC1 · Kiểm tra dữ liệu và thêm giờ nhận**. Mẫu DHT20 hợp lệ cập nhật **Tổng quan** ngay, đồng thời đi vào **NC1 · Lưu lịch sử MongoDB**. NC2 truy vấn các bản ghi này trên trang **Lịch sử và email**.
+NC1 nằm trong tab **4 · Lưu và tra cứu**. Node nhận MQTT chuyển bản tin vào **NC1 · Kiểm tra dữ liệu và thêm giờ nhận**. Mẫu DHT20 hợp lệ cập nhật **Tổng quan** ngay, đồng thời đi vào **NC1 · Lưu lịch sử MongoDB**. NC2 truy vấn các bản ghi này trên trang **Lịch sử và email**.
 
 ## Kích hoạt ghi Atlas
 
@@ -37,7 +37,7 @@ Node-RED thêm `topic`, `kind` và `recordedAt`. Bản tin retained được ph�
 
 ## NC2 · Xem lại lịch sử theo ngày
 
-1. Mở [Lịch sử và email](http://127.0.0.1:1888/dashboard/lich-su) bằng tài khoản xem trước có quyền xem. Chọn số đo DHT20, ánh sáng hoặc khoảng cách, điền **Từ ngày**, **Đến ngày**, rồi chọn **Xem biểu đồ**.
+1. Mở [Lịch sử và email](http://127.0.0.1:1888/dashboard/lich-su) sau khi đăng nhập. Chọn số đo DHT20, ánh sáng hoặc khoảng cách, điền **Từ ngày**, **Đến ngày**, rồi chọn **Tra cứu**.
 2. NC2 dùng cùng database và collection với NC1. Node-RED nhận ba tham số `metric`, `from`, `to`, chỉ truy vấn trường hợp lệ và lấy trọn các ngày đã chọn theo giờ Việt Nam. Ví dụ ngày 14/12 tính từ `00:00` ngày 14 đến trước `00:00` ngày 15 theo UTC+7.
 3. Giao diện ghi lựa chọn vào URL. Tải lại trang để gửi lại truy vấn, rồi đối chiếu số mẫu và khoảng giờ với Atlas. Nếu khoảng ngày rỗng, giao diện hiện thông báo. Giá trị `null` của phép đo lỗi được bỏ qua, còn số `0` hợp lệ vẫn hiện trên biểu đồ.
 4. Với tối đa 360 mẫu, biểu đồ vẽ từng mẫu theo thời điểm nhận. Với nhiều mẫu hơn, MongoDB nhóm theo tối đa 360 khoảng thời gian và tính giá trị trung bình để vẽ. Tổng số mẫu, thấp nhất và cao nhất vẫn tính từ tất cả bản ghi được lọc. [Tài liệu MongoDB về `$bucket`](https://www.mongodb.com/docs/manual/reference/operator/aggregation/bucket/)
@@ -53,7 +53,7 @@ Trong Editor, luồng NC2 là **Yêu cầu lịch sử → Truy vấn MongoDB th
    NC3_GMAIL_APP_PASSWORD="mat-khau-ung-dung"
    ```
 
-2. Khởi động lại Node-RED. Trong **Lịch sử và email**, vào vai điều khiển, nhập địa chỉ người nhận và ngưỡng rồi chọn **Lưu cấu hình**. Dùng **Thử gửi email** để xác nhận Gmail nhận thư và kiểm tra hộp thư người nhận.
+2. Khởi động lại Node-RED. Trong **Lịch sử và email**, nhập địa chỉ người nhận và ngưỡng rồi chọn **Lưu email**. Dùng **Gửi thử** để xác nhận Gmail nhận thư và kiểm tra hộp thư người nhận.
 3. Node **NC3 · Cảnh báo nhiệt độ qua Gmail** chỉ xử lý mẫu nhiệt độ CB1 đã qua kiểm tra. Một đợt bắt đầu khi nhiệt độ vượt ngưỡng. Các mẫu tiếp theo trên ngưỡng thuộc cùng đợt. Đợt nóng kết thúc khi nhiệt độ xuống thấp hơn ngưỡng ít nhất 1 °C. Các lần thử tự động cách nhau tối thiểu 5 phút nếu giữ nguyên cấu hình.
 4. Trạng thái đợt cảnh báo, cấu hình người nhận và nhật ký nằm trong `.runtime/classroom/nc3-alerts.json`. Node-RED lưu thời điểm thử trước khi gọi SMTP và ghi nhận trạng thái nóng khi SMTP chấp nhận thư. Nếu SMTP lỗi, xem trạng thái trong nhật ký và dùng nút thử gửi sau khi kiểm tra cấu hình.
 

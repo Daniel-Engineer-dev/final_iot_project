@@ -1,6 +1,6 @@
 # CB1 · Đo nhiệt độ và độ ẩm bằng ESP32
 
-CB1 hiển thị số đo DHT20 trên trang **Tổng quan**. Trong Node-RED Editor, điểm nhận số đo nằm ở tab **Quốc Việt · CB1, NC1–NC3**. NC1 lưu số đo vào MongoDB để xem lại trên trang **Lịch sử và email** qua NC2. [Hướng dẫn NC1 và NC2](HUONG_DAN_NC1.md)
+CB1 hiển thị số đo DHT20 trên trang **Tổng quan**. Trong Node-RED Editor, điểm nhận số đo nằm ở tab **1 · Số đo**. NC1 lưu số đo vào MongoDB để xem lại trên trang **Lịch sử và email** qua NC2. [Hướng dẫn NC1 và NC2](HUONG_DAN_NC1.md)
 
 ## 1. Kiểm tra dây
 
@@ -16,7 +16,7 @@ Giữ hai dây tín hiệu như lúc chạy sketch test DHT20. Rút USB trước
 ## 2. Chạy firmware tích hợp
 
 1. Làm theo phần [chạy dự án trong README](README.md#chạy-dự-án) để cấu hình Wi-Fi 2,4 GHz, địa chỉ máy chủ và mật khẩu MQTT. Mở sketch [SmartClassroom](firmware/SmartClassroom/SmartClassroom.ino) trong Arduino IDE, chọn **DOIT ESP32 DEVKIT V1** và đúng cổng COM. Nếu cần nạp cấu hình mạng mới, dùng tệp riêng `firmware/SmartClassroom/classroom.local.h`.
-2. Giữ hai terminal chạy `npm.cmd run mqtt` và `npm.cmd start`. Đăng nhập Dashboard rồi mở **Tổng quan**. Trong Editor của máy chủ, tab **Quốc Việt · CB1, NC1–NC3** chứa node **CB1 · Nhận số đo DHT20**.
+2. Giữ hai terminal chạy `npm.cmd run mqtt` và `npm.cmd start`. Đăng nhập Dashboard rồi mở **Tổng quan**. Trong Editor của máy chủ, tab **1 · Số đo** chứa node **CB1 · Nhận số đo DHT20**.
 3. Mở Serial Monitor ở **115200 baud**. Dòng `DHT20: {...}` cho biết giá trị ESP32 đọc được. So sánh nhiệt độ, độ ẩm và giờ cập nhật trên Tổng quan. Xem thêm [cách chẩn đoán trên SmartClassroom](README.md#chẩn-đoán-trên-smartclassroom).
 
 ## 3. Luồng xử lý

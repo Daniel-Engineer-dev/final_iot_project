@@ -6,3 +6,7 @@ flows_cred.json
 firmware/CB1_DHT20_MQTT/cb1.local.h
 firmware/SmartClassroom/classroom.local.h
 !.env.example
+
+dashboard/.flows.json.backup
+dashboard/.flows_cred.json.backup
+firmware/SmartClassroom/build/

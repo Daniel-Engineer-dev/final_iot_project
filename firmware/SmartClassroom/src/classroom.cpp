@@ -1,4 +1,4 @@
-#include <Arduino.h>
+#include "classroom.h"
 #include <WiFi.h>
 #include <atomic>
 #include <cmath>
@@ -189,7 +189,9 @@ void startMqtt() {
   mqttClient = nullptr;
 }
 
-void updateNetwork(uint32_t now) {
+} // Các hàm bên dưới chạy trong vòng lặp chính.
+
+void maintainConnection(uint32_t now) {
   if (!wifiConfigured) return;
   const bool wifiConnected = WiFi.isConnected();
   if (wifiConnected != wifiWasConnected) {
@@ -391,7 +393,7 @@ void handleCommand(const CommandMessage &message) {
   cJSON_Delete(command);
 }
 
-void updateSecurity(uint32_t now) {
+void monitorMotion(uint32_t now) {
   const SecurityState old = security;
   bool motionStarted = false;
   if (!security.ready && now - startedAt >= PIR_WARMUP_MS) security.ready = true;
@@ -443,7 +445,28 @@ void publishEnvironment(float temperature, float humidity) {
   if (!mqttSync) queueJson(ENV_TOPIC, payload);
 }
 
-void updateMeasurements(uint32_t now) {
+static void publishSensing(int adcReading, const DistanceReading &reading, uint8_t distanceAttempts) {
+  const char *status = distanceStatusName(reading.status);
+  char adc[8] = "null";
+  char percent[8] = "null";
+  if (adcReading >= 0) {
+    snprintf(adc, sizeof(adc), "%d", adcReading);
+    snprintf(percent, sizeof(percent), "%d", lightPercent(adcReading));
+  }
+  char distance[16] = "null";
+  if (reading.status == DistanceStatus::OK) snprintf(distance, sizeof(distance), "%.1f", reading.cm);
+  char payload[RESPONSE_BUFFER];
+  snprintf(payload, sizeof(payload),
+      "{\"deviceId\":\"%s\",\"bootId\":\"%s\",\"seq\":%lu,\"lightAdc\":%s,\"lightPercent\":%s,\"lightCalibrated\":%s,"
+      "\"distanceCm\":%s,\"distanceStatus\":\"%s\",\"distanceEchoUs\":%lu,\"distanceAttempts\":%u}",
+      deviceId, bootId, static_cast<unsigned long>(sequence++), adc, percent,
+      jsonBool(isLightCalibrated()), distance, status, static_cast<unsigned long>(reading.echoUs),
+      static_cast<unsigned int>(distanceAttempts));
+  Serial.printf("Cam bien: %s\n", payload);
+  if (!mqttSync) queueJson(SENSING_TOPIC, payload);
+}
+
+void sampleSensors(uint32_t now) {
   constexpr uint8_t maxDistanceAttempts = 3;
   constexpr uint32_t distanceSpacingMs = 65;
   static uint8_t distanceAttempts = 0;
@@ -472,23 +495,7 @@ void updateMeasurements(uint32_t now) {
     Serial.printf("HC-SR04: lan %u/%u, %s, echo %lu us\n", static_cast<unsigned int>(distanceAttempts),
         static_cast<unsigned int>(maxDistanceAttempts), status, static_cast<unsigned long>(reading.echoUs));
     if (reading.status == DistanceStatus::OK || distanceAttempts >= maxDistanceAttempts) {
-      char adc[8] = "null";
-      char percent[8] = "null";
-      if (pendingLight >= 0) {
-        snprintf(adc, sizeof(adc), "%d", pendingLight);
-        snprintf(percent, sizeof(percent), "%d", lightPercent(pendingLight));
-      }
-      char distance[16] = "null";
-      if (reading.status == DistanceStatus::OK) snprintf(distance, sizeof(distance), "%.1f", reading.cm);
-      char payload[RESPONSE_BUFFER];
-      snprintf(payload, sizeof(payload),
-          "{\"deviceId\":\"%s\",\"bootId\":\"%s\",\"seq\":%lu,\"lightAdc\":%s,\"lightPercent\":%s,\"lightCalibrated\":%s,"
-          "\"distanceCm\":%s,\"distanceStatus\":\"%s\",\"distanceEchoUs\":%lu,\"distanceAttempts\":%u}",
-          deviceId, bootId, static_cast<unsigned long>(sequence++), adc, percent,
-          jsonBool(isLightCalibrated()), distance, status, static_cast<unsigned long>(reading.echoUs),
-          static_cast<unsigned int>(distanceAttempts));
-      Serial.printf("Cam bien: %s\n", payload);
-      if (!mqttSync) queueJson(SENSING_TOPIC, payload);
+      publishSensing(pendingLight, reading, distanceAttempts);
       samplingSensing = false;
     }
   }
@@ -504,16 +511,8 @@ void updateMeasurements(uint32_t now) {
   }
   publishEnvironment(temperature, humidity);
 }
-}
 
-void startClassroom() {
-  Serial.begin(115200);
-  startedAt = millis();
-  startHardware();
-  commands = xQueueCreate(8, sizeof(CommandMessage));
-  Serial.printf("SmartClassroom build %s, reset %d, hieu chuan anh sang %s\n", BUILD_TIME,
-      static_cast<int>(esp_reset_reason()), isLightCalibrated() ? "co" : "chua");
-
+static void identifyBoard() {
   const uint64_t mac = ESP.getEfuseMac();
   snprintf(deviceId, sizeof(deviceId), "nhom07-esp32-%04lX%08lX",
       static_cast<unsigned long>((mac >> 32) & 0xffffULL), static_cast<unsigned long>(mac & 0xffffffffULL));
@@ -522,7 +521,9 @@ void startClassroom() {
   snprintf(bootId, sizeof(bootId), "%08lx%08lx", bootHigh, bootLow);
   snprintf(offlineStatus, sizeof(offlineStatus), "{\"deviceId\":\"%s\",\"status\":\"offline\",\"bootId\":\"%s\",\"buildTime\":\"%s\"}",
       deviceId, bootId, BUILD_TIME);
+}
 
+static void connectWifi() {
   wifiConfigured = commands && WIFI_SSID[0] && MQTT_HOST[0] && MQTT_PASSWORD[0];
   if (wifiConfigured) {
     WiFi.persistent(false);
@@ -541,19 +542,31 @@ void startClassroom() {
   }
 }
 
-void updateClassroom() {
-  const uint32_t now = millis();
-  updateNetwork(now);
+void startClassroom() {
+  Serial.begin(115200);
+  startedAt = millis();
+  startHardware();
+  commands = xQueueCreate(8, sizeof(CommandMessage));
+  Serial.printf("SmartClassroom build %s, reset %d, hieu chuan anh sang %s\n", BUILD_TIME,
+      static_cast<int>(esp_reset_reason()), isLightCalibrated() ? "co" : "chua");
+  identifyBoard();
+  connectWifi();
+}
+
+void processCommand() {
+  if (!commands || !wifiWasConnected || !mqttConnected || mqttSync) return;
   CommandMessage message;
-  if (commands && wifiWasConnected && mqttConnected && !mqttSync &&
-      xQueueReceive(commands, &message, 0) == pdTRUE && mqttConnected) handleCommand(message);
-  updateSecurity(now);
-  if (mqttConnected && now - lastSnapshotAttemptAt >= SNAPSHOT_RETRY_MS &&
-      (mqttSync.exchange(false) || now - lastSnapshotAt >= SNAPSHOT_INTERVAL_MS)) {
-    lastSnapshotAttemptAt = now;
-    if (publishSnapshots()) lastSnapshotAt = now;
-    else mqttSync = true;
+  if (xQueueReceive(commands, &message, 0) == pdTRUE && mqttConnected) {
+    handleCommand(message);
   }
-  updateMeasurements(now);
-  delay(5);
+}
+
+void syncDevices(uint32_t now) {
+  if (!mqttConnected || now - lastSnapshotAttemptAt < SNAPSHOT_RETRY_MS) return;
+  const bool requested = mqttSync.exchange(false);
+  if (!requested && now - lastSnapshotAt < SNAPSHOT_INTERVAL_MS) return;
+
+  lastSnapshotAttemptAt = now;
+  if (publishSnapshots()) lastSnapshotAt = now;
+  else mqttSync = true;
 }
