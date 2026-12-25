@@ -12,7 +12,7 @@ NC1 nằm trong tab [Quốc Việt · CB1, NC1–NC3](http://127.0.0.1:1888/edit
    NC1_MONGODB_DB=smart_classroom_telemetry_dev
    ```
 
-3. Dùng `npm.cmd ci` nếu máy chưa cài dependency mới, rồi khởi động lại broker `npm.cmd run mqtt:cb1` và Node-RED `npm.cmd start`. Nếu thử với ESP32, đặt `CB1_MQTT_LAN_IP` như trong [hướng dẫn CB1](HUONG_DAN_CB1.md). Node-RED đọc `.env.nc1` lúc khởi động và ghi vào collection **`device_history`** trong database cấu hình. Luồng dùng driver `mongodb` của dự án, nên cấu hình Palette cho NC5 là riêng.
+3. Dùng `npm.cmd ci` nếu máy chưa cài dependency mới, rồi khởi động lại broker `npm.cmd run mqtt` và Node-RED `npm.cmd start`. Nếu thử với ESP32, đặt `CB1_MQTT_LAN_IP` như trong [hướng dẫn CB1](HUONG_DAN_CB1.md). Node-RED đọc `.env.nc1` lúc khởi động và ghi vào collection **`device_history`** trong database cấu hình. NC1 và NC5 dùng driver `mongodb` với các collection riêng.
 4. Để ESP32 gửi vài mẫu. Trong Editor, kiểm tra node ghi hiện **Đã lưu phiên này** tăng lên và số **chờ** về 0. Trong Atlas **Browse Collections**, lọc `{"kind":"environment","deviceId":"<mã thiết bị>"}`, sắp xếp `{"recordedAt":-1}` và đối chiếu ít nhất hai mẫu với Serial và dashboard. `recordedAt` lưu kiểu BSON Date theo UTC. Khi hiển thị, dashboard có thể đổi sang giờ Việt Nam.
 
 ## Dữ liệu được nhận
@@ -31,7 +31,7 @@ Node-RED thêm `topic`, `kind` và `recordedAt`. Bản tin retained được ph�
 
 ## Kiểm tra khi MongoDB lỗi
 
-- Khi đã cấu hình URI, bản ghi được ghi ra `.runtime/nc1-outbox` trước. Nếu MongoDB gián đoạn, node hiển thị số mẫu chờ và thử lại. Giữ thư mục `.runtime` để tiếp tục ghi sau khi khởi động lại.
+- Bản ghi được ghi vào `.runtime/classroom/nc1-outbox` trước theo cấu hình mặc định. Nếu MongoDB gián đoạn, node hiển thị số mẫu chờ và thử lại. Giữ thư mục `.runtime` để tiếp tục ghi sau khi khởi động lại.
 - Mỗi bản ghi có `_id` cố định trong hàng đợi. Nếu ghi thành công nhưng Node-RED chưa kịp xóa tệp cục bộ, lần thử lại dùng cùng `_id` và giữ bản ghi đầu tiên. Hai mẫu ESP32 gửi riêng vẫn là hai bản ghi.
 - Hàng đợi tối đa 2.000 mẫu. Nếu đầy hoặc đĩa lỗi, Editor báo lỗi. Nếu chưa cấu hình URI, node hiện **Chưa cấu hình MongoDB** và CB1 vẫn hiển thị số đo hiện tại.
 
@@ -54,7 +54,7 @@ Trong Editor, luồng NC2 là **Yêu cầu lịch sử → Truy vấn MongoDB th
    ```
 
 2. Khởi động lại Node-RED. Trong **Lịch sử và email**, vào vai điều khiển, nhập địa chỉ người nhận và ngưỡng rồi chọn **Lưu cấu hình**. Dùng **Thử gửi email** để xác nhận Gmail nhận thư và kiểm tra hộp thư người nhận.
-3. Node **NC3 · Cảnh báo nhiệt độ qua Gmail** chỉ xử lý mẫu nhiệt độ CB1 đã qua kiểm tra. Một đợt bắt đầu khi nhiệt độ vượt ngưỡng. Các mẫu tiếp theo trên ngưỡng thuộc cùng đợt. Khi nhiệt độ bằng hoặc xuống dưới ngưỡng, NC3 sẵn sàng cảnh báo đợt tiếp theo.
-4. Trạng thái đợt cảnh báo, cấu hình người nhận và nhật ký nằm trong `.runtime/nc3-alerts.json`. Node-RED lưu trạng thái đợt trước khi gửi để một lần khởi động lại không tạo email lặp. Nếu SMTP lỗi, xem trạng thái trong nhật ký và dùng nút thử gửi sau khi kiểm tra cấu hình. NC3 ghi nhận một lần thử tự động cho mỗi đợt.
+3. Node **NC3 · Cảnh báo nhiệt độ qua Gmail** chỉ xử lý mẫu nhiệt độ CB1 đã qua kiểm tra. Một đợt bắt đầu khi nhiệt độ vượt ngưỡng. Các mẫu tiếp theo trên ngưỡng thuộc cùng đợt. Đợt nóng kết thúc khi nhiệt độ xuống thấp hơn ngưỡng ít nhất 1 °C. Các lần thử tự động cách nhau tối thiểu 5 phút nếu giữ nguyên cấu hình.
+4. Trạng thái đợt cảnh báo, cấu hình người nhận và nhật ký nằm trong `.runtime/classroom/nc3-alerts.json`. Node-RED lưu thời điểm thử trước khi gọi SMTP và ghi nhận trạng thái nóng khi SMTP chấp nhận thư. Nếu SMTP lỗi, xem trạng thái trong nhật ký và dùng nút thử gửi sau khi kiểm tra cấu hình.
 
 NC3 lấy số đo trực tiếp từ luồng CB1. MongoDB lưu số đo cho NC1–NC2 nên kết nối Atlas và cấu hình Gmail được kiểm tra riêng.
