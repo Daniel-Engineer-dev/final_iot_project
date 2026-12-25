@@ -36,14 +36,12 @@ module.exports = function buildFlows() {
     ['chat', 'Chatbot', '/chatbot', 'message-text-outline', 'tri'],
     ['account', 'Tài khoản', '/tai-khoan', 'account-circle-outline', 'duc']
   ];
-  const widgetIds = [];
-  const widgetCount = {};
+  const ownerWidgets = Object.fromEntries(owners.map(([id]) => [id, []]));
   for (const [order, [id, name, route, icon, owner]] of screens.entries()) {
     const page = 'page_' + id;
     const group = 'group_' + id;
     const widget = 'widget_' + id;
-    const y = 100 + (widgetCount[owner] || 0) * 100;
-    widgetCount[owner] = (widgetCount[owner] || 0) + 1;
+    const y = 100 + ownerWidgets[owner].length * 100;
     nodes.push(
       { id: page, type: 'ui-page', name, ui: 'dashboard', path: route, icon, layout: 'grid',
         theme: 'theme', order: order + 1, className: '', visible: 'true', disabled: 'false',
@@ -56,15 +54,12 @@ module.exports = function buildFlows() {
         fwdInMessages: false, resendOnRefresh: true, templateScope: 'local', className: '',
         x: 425, y, wires: [[]] }
     );
-    widgetIds.push(widget);
+    ownerWidgets[owner].push(widget);
   }
 
   nodes.push({ id: 'shared_style', type: 'ui-template', z: 'shared', group: '', page: '', ui: 'dashboard',
     name: 'Giao diện dùng chung', format: read('widgets/style.css'), templateScope: 'site:style',
     x: 450, y: 420, wires: [[]] });
-  const ownerWidgets = Object.fromEntries(owners.map(([id]) => [
-    id, widgetIds.filter((_, i) => screens[i][4] === id)
-  ]));
   for (const [id] of owners) nodes.push({
     id: 'updates_' + id, type: 'link in', z: id, name: 'Nhận trạng thái dashboard',
     links: ['sim_out'], x: 270, y: 100, wires: [ownerWidgets[id]]

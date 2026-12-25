@@ -178,20 +178,18 @@ function acceptReading() {
       if (!payload.snapshot && state.pending[device]?.id !== payload.commandId) break;
       if (device === 'led') {
         const confirmed = typeof on === 'boolean' && typeof color === 'string' && Number.isInteger(brightness);
-        if (payload.snapshot) {
-          if (applied && confirmed) state.led = { on, color, brightness, receivedAt };
-        } else if (finish(device, payload, change => confirmed && on === change.on && (!on ||
-            (color === change.color && brightness === change.brightness)))) {
-          state.led = { on, color, brightness, receivedAt };
-          log('control', on ? 'Đã bật đèn RGB.' : 'Đã tắt đèn RGB.');
-        }
+        const accepted = payload.snapshot ? applied && confirmed : finish(device, payload, change =>
+          confirmed && on === change.on && (!on || (color === change.color && brightness === change.brightness)));
+        if (!accepted) break;
+        state.led = { on, color, brightness, receivedAt };
+        if (!payload.snapshot) log('control', on ? 'Đã bật đèn RGB.' : 'Đã tắt đèn RGB.');
       } else {
         const confirmed = typeof open === 'boolean';
-        if (payload.snapshot) {
-          if (applied && confirmed) state.window = { open, angle, receivedAt };
-        } else if (finish(device, payload, change => confirmed && open === change.open &&
-            (angle === undefined || angle === change.angle))) {
-          state.window = { open, angle, receivedAt };
+        const accepted = payload.snapshot ? applied && confirmed : finish(device, payload, change =>
+          confirmed && open === change.open && (angle === undefined || angle === change.angle));
+        if (!accepted) break;
+        state.window = { open, angle, receivedAt };
+        if (!payload.snapshot) {
           log('control', open ? 'ESP32 đã áp dụng lệnh mở cửa sổ.' : 'ESP32 đã áp dụng lệnh đóng cửa sổ.');
           notifyWindow(open);
         }
