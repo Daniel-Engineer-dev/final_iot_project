@@ -1,6 +1,11 @@
 #include "classroom_network.h"
 #include "classroom_topics.h"
-#include "classroom_config.h"
+
+#if __has_include("../classroom.local.h")
+#include "../classroom.local.h"
+#else
+#include "../classroom.example.h"
+#endif
 
 #include <WiFi.h>
 #include <atomic>

@@ -4,8 +4,14 @@
 #include <esp32-hal-rmt.h>
 #include <Wire.h>
 #include <cmath>
-#include "classroom_config.h"
 #include "MKE_I2C_DHT20/MKE_I2C_DHT20.h"
+
+// These headers may define the optional light calibration points.
+#if __has_include("../classroom.local.h")
+#include "../classroom.local.h" // IWYU pragma: keep
+#else
+#include "../classroom.example.h" // IWYU pragma: keep
+#endif
 
 namespace {
 constexpr uint8_t SDA_PIN = 32;

@@ -1,37 +1,37 @@
 [
     {
-        "type": "tab",
         "id": "tab0",
+        "type": "tab",
         "label": "1 · Số đo"
     },
     {
-        "type": "tab",
         "id": "tab1",
+        "type": "tab",
         "label": "2 · LED và cửa"
     },
     {
-        "type": "tab",
         "id": "tab2",
+        "type": "tab",
         "label": "3 · Giám sát"
     },
     {
-        "type": "tab",
         "id": "tab3",
+        "type": "tab",
         "label": "4 · Lưu và tra cứu"
     },
     {
-        "type": "tab",
         "id": "tab4",
+        "type": "tab",
         "label": "5 · Email"
     },
     {
-        "type": "tab",
         "id": "tab5",
+        "type": "tab",
         "label": "6 · Hỏi đáp"
     },
     {
-        "type": "tab",
         "id": "tab6",
+        "type": "tab",
         "label": "7 · Tài khoản"
     },
     {
@@ -40,9 +40,10 @@
         "name": "Phòng học thông minh",
         "path": "/dashboard",
         "includeClientData": true,
-        "acceptsClientConfig": [],
+        "acceptsClientConfig": [
+            "ui-chart"
+        ],
         "showPathInSidebar": false,
-        "showPageTitle": true,
         "navigationStyle": "fixed",
         "titleBarStyle": "fixed",
         "showReconnectNotification": true,
@@ -77,10 +78,6 @@
         "icon": "view-dashboard-outline",
         "layout": "grid",
         "theme": "theme",
-        "order": 1,
-        "className": "",
-        "visible": "true",
-        "disabled": "false",
         "breakpoints": [
             {
                 "name": "Default",
@@ -97,7 +94,11 @@
                 "px": "992",
                 "cols": "12"
             }
-        ]
+        ],
+        "order": 1,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
     },
     {
         "id": "group_overview",
@@ -122,10 +123,6 @@
         "icon": "tune-variant",
         "layout": "grid",
         "theme": "theme",
-        "order": 2,
-        "className": "",
-        "visible": "true",
-        "disabled": "false",
         "breakpoints": [
             {
                 "name": "Default",
@@ -142,7 +139,11 @@
                 "px": "992",
                 "cols": "12"
             }
-        ]
+        ],
+        "order": 2,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
     },
     {
         "id": "group_control",
@@ -167,10 +168,6 @@
         "icon": "chart-line",
         "layout": "grid",
         "theme": "theme",
-        "order": 3,
-        "className": "",
-        "visible": "true",
-        "disabled": "false",
         "breakpoints": [
             {
                 "name": "Default",
@@ -187,7 +184,11 @@
                 "px": "992",
                 "cols": "12"
             }
-        ]
+        ],
+        "order": 3,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
     },
     {
         "id": "group_history",
@@ -212,10 +213,6 @@
         "icon": "message-text-outline",
         "layout": "grid",
         "theme": "theme",
-        "order": 5,
-        "className": "",
-        "visible": "true",
-        "disabled": "false",
         "breakpoints": [
             {
                 "name": "Default",
@@ -232,7 +229,11 @@
                 "px": "992",
                 "cols": "12"
             }
-        ]
+        ],
+        "order": 5,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
     },
     {
         "id": "group_chat",
@@ -270,6 +271,8 @@
         "qos": "0",
         "datatype": "json",
         "broker": "cb1_broker",
+        "nl": false,
+        "rap": false,
         "inputs": 0,
         "x": 190,
         "y": 100,
@@ -289,6 +292,8 @@
         "qos": "1",
         "datatype": "json",
         "broker": "cb1_broker",
+        "nl": false,
+        "rap": false,
         "inputs": 0,
         "x": 190,
         "y": 155,
@@ -308,6 +313,8 @@
         "qos": "1",
         "datatype": "json",
         "broker": "cb1_broker",
+        "nl": false,
+        "rap": false,
         "inputs": 0,
         "x": 190,
         "y": 210,
@@ -361,8 +368,13 @@
         "type": "function",
         "z": "tab0",
         "name": "NC1 · Kiểm tra dữ liệu và thêm giờ nhận",
-        "func": "const retainedAvailability = msg.retain && msg.topic === 'classroom/device/availability';\r\nconst record = global.get('nc1Normalize')(retainedAvailability ? { ...msg, retain: false } : msg);\r\nif (!record) {\r\n  node.status({ fill: 'yellow', shape: 'ring', text: 'Bỏ qua mẫu không hợp lệ hoặc retained' });\r\n  return null;\r\n}\r\n\r\nnode.status({ fill: 'green', shape: 'dot', text: record.deviceId + ' · ' + record.kind });\r\nconst { recordedAt, ...reading } = record;\r\nconst snapshot = msg.payload.snapshot === true && ['control', 'security'].includes(record.kind);\r\nconst overview = {\r\n  topic: record.kind === 'environment' ? 'cb1/validated' : 'classroom/validated',\r\n  payload: { ...reading, receivedAt: recordedAt.getTime(), retained: Boolean(retainedAvailability), snapshot }\r\n};\r\nconst noMeasurement = record.kind === 'environment' && record.temperature === null;\r\nconst recoveredMotion = snapshot && record.kind === 'security' && record.missedMotionCount > 0;\r\nconst archive = retainedAvailability || (snapshot && !recoveredMotion) || noMeasurement\r\n  ? null : { topic: record.topic, payload: record };\r\n// A late frame may fill a history gap, but must not refresh the display or alerts.\r\nconst telemetry = record.kind === 'environment' || record.kind === 'sensing';\r\nif (record.bootId && (telemetry || (record.kind === 'availability' && record.status === 'online'))) {\r\n  const key = 'telemetry_' + record.deviceId;\r\n  const cursor = context.get(key) || { previous: [] };\r\n  if (cursor.previous.includes(record.bootId)) return [null, archive];\r\n  if (cursor.bootId !== record.bootId) {\r\n    if (cursor.bootId) cursor.previous = [cursor.bootId, ...cursor.previous].slice(0, 4);\r\n    cursor.bootId = record.bootId;\r\n    cursor.environment = cursor.sensing = -1;\r\n  }\r\n  if (telemetry && cursor[record.kind] >= record.seq) return [null, archive];\r\n  if (telemetry) cursor[record.kind] = record.seq;\r\n  context.set(key, cursor);\r\n}\r\nreturn [overview, archive];\r\n",
+        "func": "const retainedAvailability = msg.retain && msg.topic === 'classroom/device/availability';\nconst record = global.get('nc1Normalize')(retainedAvailability ? { ...msg, retain: false } : msg);\nif (!record) {\n  node.status({ fill: 'yellow', shape: 'ring', text: 'Bỏ qua mẫu không hợp lệ hoặc retained' });\n  return null;\n}\n\nnode.status({ fill: 'green', shape: 'dot', text: record.deviceId + ' · ' + record.kind });\nconst { recordedAt, ...reading } = record;\nconst snapshot = msg.payload.snapshot === true && ['control', 'security'].includes(record.kind);\nconst overview = {\n  topic: record.kind === 'environment' ? 'cb1/validated' : 'classroom/validated',\n  payload: { ...reading, receivedAt: recordedAt.getTime(), retained: Boolean(retainedAvailability), snapshot }\n};\nconst noMeasurement = record.kind === 'environment' && record.temperature === null;\nconst recoveredMotion = snapshot && record.kind === 'security' && record.missedMotionCount > 0;\nconst archive = retainedAvailability || (snapshot && !recoveredMotion) || noMeasurement\n  ? null : { topic: record.topic, payload: record };\n// A late frame may fill a history gap, but must not refresh the display or alerts.\nconst telemetry = record.kind === 'environment' || record.kind === 'sensing';\nif (record.bootId && (telemetry || (record.kind === 'availability' && record.status === 'online'))) {\n  const key = 'telemetry_' + record.deviceId;\n  const cursor = context.get(key) || { previous: [] };\n  if (cursor.previous.includes(record.bootId)) return [null, archive];\n  if (cursor.bootId !== record.bootId) {\n    if (cursor.bootId) cursor.previous = [cursor.bootId, ...cursor.previous].slice(0, 4);\n    cursor.bootId = record.bootId;\n    cursor.environment = cursor.sensing = -1;\n  }\n  if (telemetry && cursor[record.kind] >= record.seq) return [null, archive];\n  if (telemetry) cursor[record.kind] = record.seq;\n  context.set(key, cursor);\n}\nreturn [overview, archive];\n",
         "outputs": 2,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
         "x": 540,
         "y": 200,
         "wires": [
@@ -372,6 +384,870 @@
             ],
             [
                 "to_db"
+            ]
+        ]
+    },
+    {
+        "id": "tick",
+        "type": "inject",
+        "z": "tab0",
+        "name": "Kiểm tra kết nối và lệnh chờ",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "2",
+        "once": true,
+        "onceDelay": "0.5",
+        "topic": "tick",
+        "x": 1500,
+        "y": 390,
+        "wires": [
+            [
+                "view"
+            ]
+        ]
+    },
+    {
+        "id": "classroom_mqtt_out",
+        "type": "mqtt out",
+        "z": "tab0",
+        "name": "Gửi lệnh đến ESP32",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "broker": "cb1_broker",
+        "x": 1400,
+        "y": 560,
+        "wires": []
+    },
+    {
+        "id": "to_db",
+        "type": "link out",
+        "z": "tab0",
+        "name": "Lưu mẫu",
+        "mode": "link",
+        "links": [
+            "db_in"
+        ],
+        "x": 790,
+        "y": 270,
+        "wires": []
+    },
+    {
+        "id": "to_email",
+        "type": "link out",
+        "z": "tab0",
+        "name": "Kiểm tra nhiệt độ",
+        "mode": "link",
+        "links": [
+            "email_in"
+        ],
+        "x": 790,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "sim",
+        "type": "function",
+        "z": "tab0",
+        "name": "Kiểm tra kết nối ESP32",
+        "func": "const now = Date.now();\nconst payload = msg.payload || {};\nconst state = flow.get('classroom') || {\n  online: false,\n  securitySynced: false,\n  events: [],\n  sequence: 0,\n  messages: {},\n  pending: {}\n};\n\nconst save = () => flow.set('classroom', state);\nconst report = (area, message) => { state.messages[area] = message; };\nconst log = (kind, text) => {\n  state.events.unshift({ id: ++state.sequence, time: Date.now(), kind, text });\n  state.events.length = Math.min(state.events.length, 40);\n};\n\nfunction setAvailability(online) {\n  if (online !== state.online) log('connection', online ? 'ESP32 đã kết nối.' : 'Mất kết nối với ESP32.');\n  state.online = online;\n  if (!online) state.securitySynced = false;\n}\n\nfunction expireCommands() {\n  for (const [area, command] of Object.entries(state.pending)) {\n    if (command.deadline > now && state.online) continue;\n    delete state.pending[area];\n    report(area, state.online ? 'Hết thời gian chờ phản hồi từ ESP32.' : 'Mất kết nối trước khi ESP32 xác nhận.');\n  }\n}\n\nif (payload.retained || (state.deviceId && state.deviceId !== payload.deviceId)) return null;\nstate.deviceId = payload.deviceId;\n\nif (payload.kind === 'availability') {\n  if (payload.status === 'offline') {\n    if (!state.bootId || !payload.bootId || state.bootId === payload.bootId) setAvailability(false);\n    expireCommands();\n    save();\n    return msg;\n  }\n  if (state.bootId && state.bootId !== payload.bootId) {\n    setAvailability(false);\n    expireCommands();\n  }\n  state.bootId = payload.bootId;\n  state.firmwareBuildTime = payload.buildTime;\n}\n\nif (payload.kind !== 'security') {\n  state.lastSeen = payload.receivedAt;\n  setAvailability(true);\n}\nexpireCommands();\nsave();\nreturn msg;",
+        "outputs": 1,
+        "x": 910,
+        "y": 180,
+        "wires": [
+            [
+                "by_kind"
+            ]
+        ]
+    },
+    {
+        "id": "view",
+        "type": "function",
+        "z": "tab0",
+        "name": "Kiểm tra thời gian chờ và cập nhật màn hình",
+        "func": "const now = Date.now();\nconst alerts = global.get('nc3Alerts');\nconst state = flow.get('classroom') || {\n  online: false,\n  securitySynced: false,\n  events: [],\n  sequence: 0,\n  messages: {},\n  pending: {}\n};\n\nconst save = () => flow.set('classroom', state);\nconst report = (area, message) => { state.messages[area] = message; };\nconst log = (kind, text) => {\n  state.events.unshift({ id: ++state.sequence, time: Date.now(), kind, text });\n  state.events.length = Math.min(state.events.length, 40);\n};\n\nfunction setAvailability(online) {\n  if (online !== state.online) log('connection', online ? 'ESP32 đã kết nối.' : 'Mất kết nối với ESP32.');\n  state.online = online;\n  if (!online) state.securitySynced = false;\n}\n\nfunction expireCommands() {\n  for (const [area, command] of Object.entries(state.pending)) {\n    if (command.deadline > now && state.online) continue;\n    delete state.pending[area];\n    report(area, state.online ? 'Hết thời gian chờ phản hồi từ ESP32.' : 'Mất kết nối trước khi ESP32 xác nhận.');\n  }\n}\n\nfunction snapshot() {\n  const { address, ...email } = alerts.snapshot();\n  return {\n    topic: 'classroom/state',\n    payload: { ...state, nc3: { ...email, addressSet: Boolean(address) } }\n  };\n}\n\nif (state.lastSeen && now - state.lastSeen > 20000) setAvailability(false);\nexpireCommands();\nsave();\nreturn snapshot();",
+        "outputs": 1,
+        "x": 1970,
+        "y": 320,
+        "wires": [
+            [
+                "rows",
+                "feedback"
+            ]
+        ]
+    },
+    {
+        "id": "to_ntfy",
+        "type": "link out",
+        "z": "tab0",
+        "name": "Cửa đã xác nhận",
+        "mode": "link",
+        "links": [
+            "ntfy_in"
+        ],
+        "x": 1750,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "command",
+        "type": "function",
+        "z": "tab0",
+        "name": "Tạo lệnh và gắn commandId",
+        "func": "const now = Date.now();\nconst input = msg.payload || {};\nconst state = flow.get('classroom') || { online: false, sequence: 0, messages: {}, pending: {} };\nlet device;\nlet change;\n\nswitch (input.action) {\n  case 'led': {\n    const { on, color, brightness } = input;\n    if (typeof on !== 'boolean' || typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) ||\n        !Number.isInteger(brightness) || brightness < 0 || brightness > 100) return null;\n    device = 'led';\n    change = { on, color: color.toLowerCase(), brightness };\n    break;\n  }\n  case 'window':\n    if (typeof input.open !== 'boolean') return null;\n    device = 'window';\n    change = { open: input.open, angle: input.open ? 50 : 0 };\n    break;\n  case 'arm':\n    if (typeof input.armed !== 'boolean') return null;\n    device = 'security';\n    change = { armed: input.armed };\n    break;\n  case 'clearMotion':\n    device = 'security';\n    change = { clear: true };\n    break;\n  default:\n    return null;\n}\n\nfunction reply(text, command = null) {\n  state.messages[device] = text;\n  flow.set('classroom', state);\n  return [{ topic: 'refresh' }, command];\n}\n\nif (!state.online || now - state.lastSeen > 20000) return reply('ESP32 đang ngoại tuyến.');\nif (state.pending[device]?.deadline > now) return reply('Đang chờ lệnh trước hoàn thành.');\nif (device === 'security' && (!state.securitySynced || now - state.security.receivedAt >= 45000)) {\n  return reply('Đang chờ ESP32 cập nhật trạng thái giám sát.');\n}\n\nconst commandId = now.toString(36) + '-' + (++state.sequence).toString(36);\nstate.pending[device] = { id: commandId, deadline: now + 8000, change };\nreturn reply('Đã gửi lệnh, đang chờ ESP32 xác nhận.', {\n  topic: device === 'security' ? 'classroom/security/cmd' : 'classroom/control/cmd',\n  payload: { commandId, device, ...change },\n  qos: 1,\n  retain: false\n});",
+        "outputs": 2,
+        "x": 1020,
+        "y": 520,
+        "wires": [
+            [
+                "view"
+            ],
+            [
+                "classroom_mqtt_out",
+                "mqtt_tx_debug"
+            ]
+        ]
+    },
+    {
+        "id": "input1",
+        "type": "link in",
+        "z": "tab0",
+        "name": "LED và cửa",
+        "links": [
+            "send1"
+        ],
+        "x": 760,
+        "y": 510,
+        "wires": [
+            [
+                "command"
+            ]
+        ]
+    },
+    {
+        "id": "input2",
+        "type": "link in",
+        "z": "tab0",
+        "name": "Giám sát",
+        "links": [
+            "send2"
+        ],
+        "x": 760,
+        "y": 550,
+        "wires": [
+            [
+                "command"
+            ]
+        ]
+    },
+    {
+        "id": "row0",
+        "type": "ui-text",
+        "z": "tab0",
+        "group": "group_overview",
+        "order": 1,
+        "width": "12",
+        "height": "1",
+        "name": "ESP32",
+        "label": "ESP32",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 2500,
+        "y": 620,
+        "wires": []
+    },
+    {
+        "id": "row1",
+        "type": "ui-text",
+        "z": "tab0",
+        "group": "group_overview",
+        "order": 2,
+        "width": "12",
+        "height": "1",
+        "name": "Nhiệt độ",
+        "label": "Nhiệt độ",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 2500,
+        "y": 675,
+        "wires": []
+    },
+    {
+        "id": "row2",
+        "type": "ui-text",
+        "z": "tab0",
+        "group": "group_overview",
+        "order": 3,
+        "width": "12",
+        "height": "1",
+        "name": "Độ ẩm",
+        "label": "Độ ẩm",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "style": false,
+        "font": "",
+        "fontSize": "",
+        "color": "#000000",
+        "wrapText": false,
+        "className": "",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 2500,
+        "y": 730,
+        "wires": []
+    },
+    {
+        "id": "row3",
+        "type": "ui-text",
+        "z": "tab0",
+        "group": "group_overview",
+        "order": 4,
+        "width": "12",
+        "height": "1",
+        "name": "Ánh sáng",
+        "label": "Ánh sáng",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 2500,
+        "y": 785,
+        "wires": []
+    },
+    {
+        "id": "row4",
+        "type": "ui-text",
+        "z": "tab0",
+        "group": "group_overview",
+        "order": 5,
+        "width": "12",
+        "height": "1",
+        "name": "Khoảng cách",
+        "label": "Khoảng cách",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 2500,
+        "y": 840,
+        "wires": []
+    },
+    {
+        "id": "row5",
+        "type": "ui-text",
+        "z": "tab0",
+        "group": "group_overview",
+        "order": 6,
+        "width": "12",
+        "height": "1",
+        "name": "LED RGB",
+        "label": "LED RGB",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 2500,
+        "y": 895,
+        "wires": []
+    },
+    {
+        "id": "row6",
+        "type": "ui-text",
+        "z": "tab0",
+        "group": "group_overview",
+        "order": 7,
+        "width": "12",
+        "height": "1",
+        "name": "Cửa sổ",
+        "label": "Cửa sổ",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 2500,
+        "y": 950,
+        "wires": []
+    },
+    {
+        "id": "row7",
+        "type": "ui-text",
+        "z": "tab0",
+        "group": "group_overview",
+        "order": 8,
+        "width": "12",
+        "height": "1",
+        "name": "Giám sát",
+        "label": "Giám sát",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 2500,
+        "y": 1005,
+        "wires": []
+    },
+    {
+        "id": "row8",
+        "type": "ui-text",
+        "z": "tab0",
+        "group": "group_overview",
+        "order": 9,
+        "width": "12",
+        "height": "1",
+        "name": "Email",
+        "label": "Email",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 2500,
+        "y": 1060,
+        "wires": []
+    },
+    {
+        "id": "row9",
+        "type": "ui-text",
+        "z": "tab0",
+        "group": "group_overview",
+        "order": 10,
+        "width": "12",
+        "height": "1",
+        "name": "Sự kiện gần nhất",
+        "label": "Sự kiện gần nhất",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 2500,
+        "y": 1115,
+        "wires": []
+    },
+    {
+        "id": "rows",
+        "type": "function",
+        "z": "tab0",
+        "name": "Định dạng số đo",
+        "func": "const s = msg.payload;\nconst {cb1, lightMeasurement: light, distanceMeasurement: distance, security, led} = s;\nfunction time(at) {\n  if (!at) return 'Chờ dữ liệu';\n  return new Date(at).toLocaleTimeString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh'});\n}\nfunction show(value, unit, at) {\n  if (!at) return 'Chờ dữ liệu';\n  const text = value == null ? 'Lỗi cảm biến' : value + ' ' + unit;\n  const old = !s.online || Date.now() - at > 15000;\n  return text + ' · ' + time(at) + (old ? ' · dữ liệu cũ' : '');\n}\nconst pir = security ? [security.armed ? 'Đang bật' : 'Đang tắt',\n  security.motion ? 'Có chuyển động' : 'Yên tĩnh', security.buzzer ? 'Còi bật' : 'Còi tắt'].join(' · ') : 'Chờ PIR';\nreturn [\n  s.online ? 'Trực tuyến' : 'Ngoại tuyến',\n  show(cb1?.temperature, '°C', cb1?.receivedAt),\n  show(cb1?.humidity, '%', cb1?.receivedAt),\n  show(light?.adc, 'ADC · ' + (light?.percent ?? '—') + '%', light?.receivedAt),\n  distance?.error ? distance.error + ' · ' + time(distance.receivedAt) + (distance.lastValidAt ? ' · Lần đo tốt ' + time(distance.lastValidAt) : '') : show(distance?.value, 'cm', distance?.receivedAt),\n  led?.on ? led.color + ' · ' + led.brightness + '%' : led ? 'Tắt' : 'Chờ LED',\n  s.window ? (s.window.open ? 'Lệnh mở' : 'Lệnh đóng') : 'Chờ cửa',\n  pir, s.nc3.status || 'Ngưỡng ' + s.nc3.threshold + ' °C',\n  s.events[0]?.text || '—'\n].map(payload => ({payload}));",
+        "outputs": 10,
+        "x": 2190,
+        "y": 800,
+        "wires": [
+            [
+                "row0"
+            ],
+            [
+                "row1"
+            ],
+            [
+                "row2"
+            ],
+            [
+                "row3"
+            ],
+            [
+                "row4"
+            ],
+            [
+                "row5"
+            ],
+            [
+                "row6"
+            ],
+            [
+                "row7"
+            ],
+            [
+                "row8"
+            ],
+            [
+                "row9"
+            ]
+        ]
+    },
+    {
+        "id": "feedback",
+        "type": "function",
+        "z": "tab0",
+        "name": "Phản hồi lệnh",
+        "func": "const {messages, events} = msg.payload;\nconst labels = {window:'Cửa', led:'Đèn', security:'Giám sát'};\nconst lines = Object.entries(messages).map(([key, text]) => labels[key] + ': ' + text);\nreturn {payload: lines.join(' · ') || events[0]?.text || 'Chờ dữ liệu'};",
+        "outputs": 1,
+        "x": 1870,
+        "y": 1210,
+        "wires": [
+            [
+                "status"
+            ]
+        ]
+    },
+    {
+        "id": "status",
+        "type": "ui-text",
+        "z": "tab0",
+        "group": "group_control",
+        "order": 4,
+        "width": "12",
+        "height": "1",
+        "name": "Phản hồi",
+        "label": "Phản hồi",
+        "format": "{{msg.payload}}",
+        "layout": "col-center",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 2500,
+        "y": 1210,
+        "wires": []
+    },
+    {
+        "id": "by_kind",
+        "type": "switch",
+        "z": "tab0",
+        "name": "Loại dữ liệu",
+        "property": "payload.kind",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "control",
+                "vt": "str"
+            },
+            {
+                "t": "eq",
+                "v": "security",
+                "vt": "str"
+            },
+            {
+                "t": "eq",
+                "v": "availability",
+                "vt": "str"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 4,
+        "x": 1180,
+        "y": 180,
+        "wires": [
+            [
+                "ack"
+            ],
+            [
+                "pir"
+            ],
+            [
+                "view"
+            ],
+            [
+                "measure"
+            ]
+        ]
+    },
+    {
+        "id": "pir",
+        "type": "function",
+        "z": "tab0",
+        "name": "NC8 · Cập nhật PIR và còi",
+        "func": "const state = flow.get('classroom');\nconst payload = msg.payload;\nconst now = Date.now();\nconst log = (kind, text) => {\n  state.events.unshift({ id: ++state.sequence, time: Date.now(), kind, text });\n  state.events.length = Math.min(state.events.length, 40);\n};\n\nfunction acceptSecurity() {\n  const { armed, motion, buzzer, ready, receivedAt, bootId, seq, motionCount, missedMotionCount } = payload;\n  const pending = state.pending.security;\n  if (payload.commandId && (pending?.id !== payload.commandId || pending.deadline <= now || !state.online)) return;\n  if (state.bootId && bootId && state.bootId !== bootId) return;\n  if (!state.securitySynced && state.security && !payload.snapshot) return;\n\n  const previous = state.security;\n  const cursor = flow.get('classroomSecurityCursor');\n  const sameBoot = cursor?.bootId === bootId;\n  if (bootId) {\n    if (sameBoot && (seq <= cursor.seq || motionCount < cursor.motionCount ||\n        missedMotionCount < cursor.missedMotionCount)) return;\n    if (cursor && !sameBoot && !payload.snapshot) return;\n\n    const recovered = missedMotionCount - (sameBoot ? cursor.missedMotionCount : 0);\n    const detected = sameBoot ? motionCount - cursor.motionCount - recovered : 0;\n    if (recovered > 0) log('pir', 'PIR ghi nhận ' + recovered + ' lần chuyển động khi mất kết nối MQTT.');\n    if (detected > 0) log('pir', detected === 1 ? 'PIR phát hiện chuyển động.' :\n      'PIR phát hiện ' + detected + ' lần chuyển động.');\n    flow.set('classroomSecurityCursor', { bootId, seq, motionCount, missedMotionCount });\n  } else if (!payload.snapshot && armed && motion && !previous?.motion) {\n    log('pir', 'PIR phát hiện chuyển động.');\n  }\n\n  if (state.securitySynced && !payload.snapshot) {\n    if (armed !== (previous?.armed ?? false)) {\n      log('pir', armed ? 'Đã bật giám sát ngoài giờ.' : 'Đã tắt giám sát ngoài giờ.');\n    }\n    if (buzzer !== (previous?.buzzer ?? false)) log('pir', buzzer ? 'Còi cảnh báo đã bật.' : 'Còi cảnh báo đã tắt.');\n  }\n\n  state.lastSeen = receivedAt;\n  state.online = true;\n  state.security = { armed, motion, buzzer, ready, receivedAt };\n  state.securitySynced = true;\n  if (pending && payload.commandId) {\n    delete state.pending.security;\n    const matches = pending.change.clear ? !buzzer : armed === pending.change.armed;\n    state.messages.security = payload.applied && matches ? 'ESP32 đã xác nhận lệnh.' : 'Lệnh giám sát thất bại.';\n  }\n}\n\nacceptSecurity();\nflow.set('classroom', state);\nreturn msg;",
+        "outputs": 1,
+        "x": 1510,
+        "y": 160,
+        "wires": [
+            [
+                "view"
+            ]
+        ]
+    },
+    {
+        "id": "measure",
+        "type": "function",
+        "z": "tab0",
+        "name": "CB1, CB3, NC7 · Cập nhật số đo",
+        "func": "const state = flow.get('classroom');\nconst payload = msg.payload;\nconst distanceErrors = {\n  HIGH_BEFORE_TRIGGER: 'ECHO đã ở mức cao trước khi kích đo',\n  NO_RISE: 'Không nhận được xung ECHO',\n  NO_FALL: 'Xung ECHO không kết thúc',\n  ECHO_TIMEOUT: 'Không đo được xung ECHO trong 26 ms',\n  OUT_OF_RANGE: 'Ngoài dải 2–400 cm',\n  INVALID_READING: 'Số đo khoảng cách không hợp lệ'\n};\nconst {receivedAt} = payload;\nif (payload.kind === 'environment') state.cb1 = payload;\nif (payload.kind === 'sensing') {\n  if (payload.lightAdc !== undefined || payload.lightPercent !== undefined) {\n    state.lightMeasurement = { adc: payload.lightAdc, percent: payload.lightPercent,\n      calibrated: payload.lightCalibrated, receivedAt };\n  }\n  if (payload.distanceCm !== undefined) {\n    const previous = state.distanceMeasurement;\n    const validAt = Number.isFinite(previous?.value) ? previous.receivedAt : previous?.lastValidAt;\n    state.distanceMeasurement = {\n      value: payload.distanceCm, receivedAt, lastValidAt: payload.distanceCm === null ? validAt : receivedAt,\n      status: payload.distanceStatus, error: distanceErrors[payload.distanceStatus],\n      echoUs: payload.distanceEchoUs, attempts: payload.distanceAttempts\n    };\n  }\n}\nflow.set('classroom', state);\nreturn msg;",
+        "outputs": 1,
+        "x": 1510,
+        "y": 290,
+        "wires": [
+            [
+                "view"
+            ]
+        ]
+    },
+    {
+        "id": "ack",
+        "type": "function",
+        "z": "tab0",
+        "name": "CB2, NC4 · Đối chiếu ACK",
+        "func": "const state = flow.get('classroom');\nconst payload = msg.payload;\nconst log = (kind, text) => {\n  state.events.unshift({ id: ++state.sequence, time: Date.now(), kind, text });\n  state.events.length = Math.min(state.events.length, 40);\n};\n\n\nconst {device, commandId, snapshot, applied, receivedAt, on, color, brightness, open, angle} = payload;\nconst pending = state.pending[device];\n\nif (!snapshot) {\n  if (!pending || pending.id !== commandId) return null;\n  delete state.pending[device];\n  const expected = pending.change;\n  const matches = device === 'led'\n    ? on === expected.on && (!on || (color === expected.color && brightness === expected.brightness))\n    : open === expected.open && (angle === undefined || angle === expected.angle);\n  if (!applied || !matches || pending.deadline <= Date.now()) {\n    state.messages[device] = 'Lệnh lỗi, sai trạng thái hoặc quá hạn.';\n    flow.set('classroom', state);\n    return [msg, null];\n  }\n  state.messages[device] = 'ESP32 đã xác nhận lệnh.';\n}\nif (!applied) return null;\nif (device === 'led') {\n  state.led = {on, color, brightness, receivedAt};\n  if (!snapshot) log('control', on ? 'Đã bật đèn RGB.' : 'Đã tắt đèn RGB.');\n} else {\n  state.window = {open, angle, receivedAt};\n  if (!snapshot) log('control', open ? 'Lệnh mở cửa.' : 'Lệnh đóng cửa.');\n}\nflow.set('classroom', state);\nconst notify = device === 'window' && !snapshot;\nreturn [msg, notify ? {payload:open} : null];",
+        "outputs": 2,
+        "x": 1510,
+        "y": 80,
+        "wires": [
+            [
+                "view"
+            ],
+            [
+                "to_ntfy"
+            ]
+        ]
+    },
+    {
+        "id": "mqtt_rx_debug",
+        "type": "debug",
+        "z": "tab0",
+        "name": "Xem bản tin ESP32",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "x": 540,
+        "y": 365,
+        "wires": []
+    },
+    {
+        "id": "mqtt_tx_debug",
+        "type": "debug",
+        "z": "tab0",
+        "name": "Xem lệnh gửi ESP32",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "x": 1400,
+        "y": 610,
+        "wires": []
+    },
+    {
+        "id": "ntfy_in",
+        "type": "link in",
+        "z": "tab1",
+        "name": "Cửa đã xác nhận",
+        "links": [
+            "to_ntfy"
+        ],
+        "x": 100,
+        "y": 490,
+        "wires": [
+            [
+                "notify"
+            ]
+        ]
+    },
+    {
+        "id": "notify",
+        "type": "function",
+        "z": "tab1",
+        "name": "NC6 · Gửi ntfy sau ACK",
+        "func": "const channel = global.get('ntfySettings').load();\nif (!channel) return {payload:'Chưa đặt kênh ntfy'};\ntry {\n  await global.get('ntfyNotify')(channel, msg.payload);\n  return {payload:'Đã gửi ntfy'};\n} catch {\n  return {payload:'Gửi ntfy thất bại'};\n}",
+        "outputs": 1,
+        "x": 350,
+        "y": 490,
+        "wires": [
+            [
+                "notification_log",
+                "channel_status"
+            ]
+        ]
+    },
+    {
+        "id": "notification_log",
+        "type": "debug",
+        "z": "tab1",
+        "name": "Nhật ký ntfy",
+        "active": true,
+        "tosidebar": true,
+        "complete": "payload",
+        "targetType": "msg",
+        "x": 650,
+        "y": 490,
+        "wires": []
+    },
+    {
+        "id": "send1",
+        "type": "link out",
+        "z": "tab1",
+        "name": "LED và cửa",
+        "mode": "link",
+        "links": [
+            "input1"
+        ],
+        "x": 830,
+        "y": 230,
+        "wires": []
+    },
+    {
+        "id": "open",
+        "type": "ui-button",
+        "z": "tab1",
+        "group": "group_control",
+        "name": "Mở cửa",
+        "label": "Mở cửa",
+        "order": 2,
+        "width": "4",
+        "height": "1",
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "iconPosition": "left",
+        "payload": "{\"action\":\"window\",\"open\":true}",
+        "payloadType": "json",
+        "topic": "classroom/action",
+        "topicType": "str",
+        "buttonColor": "",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "enablePointerdown": false,
+        "enablePointerup": false,
+        "x": 230,
+        "y": 170,
+        "wires": [
+            [
+                "send1"
+            ]
+        ]
+    },
+    {
+        "id": "close",
+        "type": "ui-button",
+        "z": "tab1",
+        "group": "group_control",
+        "name": "Đóng cửa",
+        "label": "Đóng cửa",
+        "order": 3,
+        "width": "4",
+        "height": "1",
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "iconPosition": "left",
+        "payload": "{\"action\":\"window\",\"open\":false}",
+        "payloadType": "json",
+        "topic": "classroom/action",
+        "topicType": "str",
+        "buttonColor": "",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "enablePointerdown": false,
+        "enablePointerup": false,
+        "x": 230,
+        "y": 230,
+        "wires": [
+            [
+                "send1"
+            ]
+        ]
+    },
+    {
+        "id": "rgb",
+        "type": "ui-template",
+        "z": "tab1",
+        "group": "group_control",
+        "name": "CB2 · LED RGB",
+        "order": 1,
+        "width": "12",
+        "height": "0",
+        "format": "<template>\n  <v-switch label=\"Bật LED\" v-model=\"on\"></v-switch>\n  <input type=\"color\" v-model=\"color\">\n  <v-slider label=\"Độ sáng\" v-model=\"brightness\" min=\"0\" max=\"100\" step=\"1\" thumb-label></v-slider>\n  <v-btn @click=\"send({payload:{action:'led', on, color, brightness}})\">Áp dụng LED</v-btn>\n</template>\n<script>\nexport default {data() {return {on:false, color:'#ff0000', brightness:60}}}\n</script>",
+        "storeOutMessages": false,
+        "resendOnRefresh": false,
+        "templateScope": "local",
+        "x": 260,
+        "y": 90,
+        "wires": [
+            [
+                "send1"
+            ]
+        ]
+    },
+    {
+        "id": "channel",
+        "type": "ui-template",
+        "z": "tab1",
+        "group": "group_control",
+        "name": "NC6 · Cấu hình ntfy",
+        "order": 8,
+        "width": "12",
+        "height": "0",
+        "format": "<template>\n  <v-text-field label=\"Kênh ntfy\" v-model=\"channel\"></v-text-field>\n  <v-btn @click=\"send({payload:{action:'ntfy',channel}})\">Lưu kênh</v-btn>\n</template>\n<script>\nexport default {data(){return {channel:''}}}\n</script>",
+        "storeOutMessages": false,
+        "resendOnRefresh": false,
+        "templateScope": "local",
+        "x": 260,
+        "y": 330,
+        "wires": [
+            [
+                "save_channel"
+            ]
+        ]
+    },
+    {
+        "id": "save_channel",
+        "type": "function",
+        "z": "tab1",
+        "name": "NC6 · Lưu kênh",
+        "func": "const channel = String(msg.payload.channel || '').trim();\nif (!/^[a-z0-9_-]{3,64}$/i.test(channel)) return {payload:'Tên kênh cần 3–64 ký tự chữ, số, - hoặc _'};\ntry {\n  global.get('ntfySettings').save(channel);\n  return {payload:'Đã lưu kênh ntfy'};\n} catch {\n  return {payload:'Không lưu được kênh ntfy'};\n}",
+        "outputs": 1,
+        "x": 570,
+        "y": 350,
+        "wires": [
+            [
+                "channel_status"
+            ]
+        ]
+    },
+    {
+        "id": "channel_status",
+        "type": "ui-text",
+        "z": "tab1",
+        "group": "group_control",
+        "order": 9,
+        "width": "12",
+        "height": "1",
+        "name": "Trạng thái ntfy",
+        "label": "ntfy",
+        "format": "{{msg.payload}}",
+        "layout": "col-center",
+        "value": "payload",
+        "valueType": "msg",
+        "x": 830,
+        "y": 400,
+        "wires": []
+    },
+    {
+        "id": "send2",
+        "type": "link out",
+        "z": "tab2",
+        "name": "Giám sát",
+        "mode": "link",
+        "links": [
+            "input2"
+        ],
+        "x": 830,
+        "y": 230,
+        "wires": []
+    },
+    {
+        "id": "arm",
+        "type": "ui-button",
+        "z": "tab2",
+        "group": "group_control",
+        "name": "Bật giám sát",
+        "label": "Bật giám sát",
+        "order": 5,
+        "width": "4",
+        "height": "1",
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "iconPosition": "left",
+        "payload": "{\"action\":\"arm\",\"armed\":true}",
+        "payloadType": "json",
+        "topic": "classroom/action",
+        "topicType": "str",
+        "buttonColor": "",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "enablePointerdown": false,
+        "enablePointerup": false,
+        "x": 230,
+        "y": 120,
+        "wires": [
+            [
+                "send2"
+            ]
+        ]
+    },
+    {
+        "id": "disarm",
+        "type": "ui-button",
+        "z": "tab2",
+        "group": "group_control",
+        "name": "Tắt giám sát",
+        "label": "Tắt giám sát",
+        "order": 6,
+        "width": "4",
+        "height": "1",
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "iconPosition": "left",
+        "payload": "{\"action\":\"arm\",\"armed\":false}",
+        "payloadType": "json",
+        "topic": "classroom/action",
+        "topicType": "str",
+        "buttonColor": "",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "enablePointerdown": false,
+        "enablePointerup": false,
+        "x": 230,
+        "y": 200,
+        "wires": [
+            [
+                "send2"
+            ]
+        ]
+    },
+    {
+        "id": "silence",
+        "type": "ui-button",
+        "z": "tab2",
+        "group": "group_control",
+        "name": "Tắt còi",
+        "label": "Tắt còi",
+        "order": 7,
+        "width": "4",
+        "height": "1",
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "iconPosition": "left",
+        "payload": "{\"action\":\"clearMotion\"}",
+        "payloadType": "json",
+        "topic": "classroom/action",
+        "topicType": "str",
+        "buttonColor": "",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "enablePointerdown": false,
+        "enablePointerup": false,
+        "x": 230,
+        "y": 280,
+        "wires": [
+            [
+                "send2"
             ]
         ]
     },
@@ -468,6 +1344,175 @@
         "wires": []
     },
     {
+        "id": "db_in",
+        "type": "link in",
+        "z": "tab3",
+        "name": "Lưu mẫu",
+        "links": [
+            "to_db"
+        ],
+        "x": 610,
+        "y": 320,
+        "wires": [
+            [
+                "nc1_write"
+            ]
+        ]
+    },
+    {
+        "id": "chart",
+        "type": "ui-template",
+        "z": "tab3",
+        "group": "group_history",
+        "name": "NC2 · Bộ lọc lịch sử",
+        "order": 1,
+        "width": "12",
+        "height": "0",
+        "format": "<template>\n  <select v-model=\"metric\" class=\"pa-2\">\n    <option value=\"temperature\">Nhiệt độ °C</option>\n    <option value=\"humidity\">Độ ẩm %</option>\n    <option value=\"lightPercent\">Ánh sáng %</option>\n    <option value=\"lightAdc\">ADC</option>\n    <option value=\"distanceCm\">Khoảng cách cm</option>\n  </select>\n  <label>Từ <input type=\"date\" v-model=\"from\"></label>\n  <label>đến <input type=\"date\" v-model=\"to\"></label>\n  <v-btn @click=\"load\" :disabled=\"busy\">Tra cứu</v-btn>\n  <p role=\"status\">{{ status }}</p>\n</template>\n<script>\nexport default {\n  data() {\n    const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10)\n    return { metric: 'temperature', from: today, to: today, status: '', busy: false }\n  },\n  methods: {\n    async load() {\n      this.busy = true\n      this.status = 'Đang tải lịch sử…'\n      try {\n        const query = new URLSearchParams({ metric: this.metric, from: this.from, to: this.to })\n        const response = await fetch('/api/nc2/history?' + query)\n        if (response.status === 401) return location.replace('/dang-nhap')\n        const data = await response.json()\n        this.send({ topic: data.metric, payload: data.points ?? [] })\n        if (!data.count) {\n          this.status = data.error || 'Không có số đo'\n          return\n        }\n        const { points, min, max } = data\n        const clock = at => new Date(at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })\n        this.status = data.count + ' mẫu · ' + clock(points[0].at) + ' – ' +\n          clock(points.at(-1).at) + ' · Min ' + min + ' · Max ' + max\n      } catch {\n        this.send({ payload: [] })\n        this.status = 'Không tải được lịch sử'\n      } finally {\n        this.busy = false\n      }\n    }\n  }\n}\n</script>",
+        "storeOutMessages": false,
+        "resendOnRefresh": false,
+        "templateScope": "local",
+        "x": 260,
+        "y": 110,
+        "wires": [
+            [
+                "nc2_chart"
+            ]
+        ],
+        "passthru": false
+    },
+    {
+        "id": "nc2_chart",
+        "type": "ui-chart",
+        "z": "tab3",
+        "group": "group_history",
+        "name": "NC2 · Biểu đồ theo ngày",
+        "label": "Lịch sử số đo",
+        "order": 1.5,
+        "width": "12",
+        "height": "6",
+        "chartType": "line",
+        "category": "topic",
+        "categoryType": "msg",
+        "xAxisLabel": "Thời điểm",
+        "xAxisType": "time",
+        "xAxisFormatType": "auto",
+        "xAxisProperty": "at",
+        "xAxisPropertyType": "property",
+        "yAxisLabel": "Số đo",
+        "yAxisProperty": "value",
+        "yAxisPropertyType": "property",
+        "action": "replace",
+        "pointShape": "circle",
+        "pointRadius": 3,
+        "showLegend": false,
+        "removeOlder": 0,
+        "removeOlderUnit": "3600",
+        "removeOlderPoints": "",
+        "colors": [
+            "#00897b"
+        ],
+        "interpolation": "linear",
+        "x": 550,
+        "y": 110,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "email_in",
+        "type": "link in",
+        "z": "tab4",
+        "name": "Kiểm tra nhiệt độ",
+        "links": [
+            "to_email"
+        ],
+        "x": 100,
+        "y": 100,
+        "wires": [
+            [
+                "email_sample"
+            ]
+        ]
+    },
+    {
+        "id": "email_sample",
+        "type": "function",
+        "z": "tab4",
+        "name": "NC3 · Gửi Gmail khi vượt ngưỡng",
+        "func": "if (msg.topic === 'cb1/validated') await global.get('nc3Alerts').observe(msg.payload);\nreturn null;\n",
+        "outputs": 0,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "mail",
+        "type": "ui-template",
+        "z": "tab4",
+        "group": "group_history",
+        "page": "",
+        "ui": "",
+        "name": "NC3 · Cấu hình email",
+        "order": 2,
+        "width": "12",
+        "height": "0",
+        "format": "<template>\n  <v-text-field label=\"Email nhận cảnh báo\" v-model=\"address\"></v-text-field>\n  <v-text-field type=\"number\" label=\"Ngưỡng °C\" v-model.number=\"threshold\"></v-text-field>\n  <v-btn @click=\"send({payload:{action:'email',address,threshold:Number(threshold)}})\">Lưu email</v-btn>\n  <v-btn @click=\"send({payload:{action:'testEmail'}})\">Gửi thử</v-btn>\n</template>\n<script>\nexport default {data(){return {address:'',threshold:30}}}\n</script>",
+        "noerr": 0,
+        "storeOutMessages": false,
+        "passthru": true,
+        "resendOnRefresh": false,
+        "templateScope": "local",
+        "className": "",
+        "x": 260,
+        "y": 230,
+        "wires": [
+            [
+                "email_settings"
+            ]
+        ]
+    },
+    {
+        "id": "email_settings",
+        "type": "function",
+        "z": "tab4",
+        "name": "NC3 · Lưu hoặc gửi thử",
+        "func": "const email = global.get('nc3Alerts');\nif (msg.payload.action === 'email') email.configure(msg.payload);\nif (msg.payload.action === 'testEmail') await email.test();\nnode.status({text:email.snapshot().status});",
+        "outputs": 0,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 620,
+        "y": 230,
+        "wires": []
+    },
+    {
+        "id": "chat",
+        "type": "ui-template",
+        "z": "tab5",
+        "group": "group_chat",
+        "name": "NC9 · Hỏi Gemini",
+        "order": 1,
+        "width": "12",
+        "height": "0",
+        "format": "<template>\n  <v-switch v-model=\"history\" label=\"Hỏi dữ liệu lịch sử\"></v-switch>\n  <div v-if=\"history\"><select v-model=\"metric\" class=\"pa-2\">\n<option value=\"temperature\">Nhiệt độ °C</option><option value=\"humidity\">Độ ẩm %</option>\n<option value=\"lightPercent\">Ánh sáng %</option><option value=\"lightAdc\">ADC</option>\n<option value=\"distanceCm\">Khoảng cách cm</option></select> <label>Từ <input type=\"date\" v-model=\"from\"></label> <label>đến <input type=\"date\" v-model=\"to\"></label></div>\n  <v-text-field label=\"Câu hỏi\" v-model=\"question\" @keyup.enter=\"ask\"></v-text-field>\n  <v-btn :loading=\"busy\" @click=\"ask\">Gửi</v-btn>\n  <p>{{answer}}</p><p>{{evidence}}</p>\n</template>\n<script>\nexport default {\n  data(){\n    const today = new Date(Date.now()+7*3600000).toISOString().slice(0,10)\n    return {history:false,metric:'temperature',from:today,to:today,question:'',answer:'',evidence:'',busy:false}\n  },\n  methods:{\n    async ask(){\n      if(this.busy || !this.question.trim()) return\n      this.busy = true\n      this.evidence = ''\n      try {\n        const session = await (await fetch('/api/auth/session')).json()\n        if(!session.user) return location.replace('/dang-nhap')\n        const body = {question:this.question}\n        if(this.history) body.range = {metric:this.metric,from:this.from,to:this.to}\n        const res = await fetch('/api/classroom/chat',{\n          method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrfToken},\n          body:JSON.stringify(body)\n        })\n        const result = await res.json()\n        this.answer = result.answer || result.error\n        this.evidence = result.notice || result.evidence?.join(' ')\n      } catch { this.answer = 'Không kết nối được máy chủ' }\n      finally { this.busy = false }\n    }\n  }\n}\n</script>",
+        "storeOutMessages": false,
+        "resendOnRefresh": false,
+        "templateScope": "local",
+        "x": 260,
+        "y": 130,
+        "wires": [
+            []
+        ]
+    },
+    {
         "id": "nc5_login_page",
         "type": "http in",
         "z": "tab6",
@@ -512,999 +1557,22 @@
         "wires": []
     },
     {
-        "id": "tick",
-        "type": "inject",
-        "z": "tab0",
-        "name": "Kiểm tra kết nối và lệnh chờ",
-        "props": [
-            {
-                "p": "topic",
-                "vt": "str"
-            }
-        ],
-        "repeat": "2",
-        "once": true,
-        "onceDelay": "0.5",
-        "topic": "tick",
-        "x": 1500,
-        "y": 390,
-        "wires": [
-            [
-                "view"
-            ]
-        ]
-    },
-    {
-        "id": "classroom_mqtt_out",
-        "type": "mqtt out",
-        "z": "tab0",
-        "name": "Gửi lệnh đến ESP32",
-        "broker": "cb1_broker",
-        "topic": "",
-        "qos": "1",
-        "retain": "false",
-        "x": 1400,
-        "y": 560,
-        "wires": []
-    },
-    {
-        "id": "to_db",
-        "type": "link out",
-        "z": "tab0",
-        "name": "Lưu mẫu",
-        "x": 790,
-        "y": 270,
-        "wires": [],
-        "mode": "link",
-        "links": [
-            "db_in"
-        ]
-    },
-    {
-        "id": "db_in",
-        "type": "link in",
-        "z": "tab3",
-        "name": "Lưu mẫu",
-        "x": 610,
-        "y": 320,
-        "wires": [
-            [
-                "nc1_write"
-            ]
-        ],
-        "links": [
-            "to_db"
-        ]
-    },
-    {
-        "id": "to_email",
-        "type": "link out",
-        "z": "tab0",
-        "name": "Kiểm tra nhiệt độ",
-        "x": 790,
-        "y": 100,
-        "wires": [],
-        "mode": "link",
-        "links": [
-            "email_in"
-        ]
-    },
-    {
-        "id": "email_in",
-        "type": "link in",
-        "z": "tab4",
-        "name": "Kiểm tra nhiệt độ",
-        "x": 100,
-        "y": 100,
-        "wires": [
-            [
-                "email_sample"
-            ]
-        ],
-        "links": [
-            "to_email"
-        ]
-    },
-    {
-        "id": "email_sample",
-        "type": "function",
-        "z": "tab4",
-        "name": "NC3 · Gửi Gmail khi vượt ngưỡng",
-        "x": 340,
-        "y": 100,
-        "wires": [],
-        "func": "if (msg.topic === 'cb1/validated') await global.get('nc3Alerts').observe(msg.payload);\r\nreturn null;\r\n",
-        "outputs": 0
-    },
-    {
-        "id": "sim",
-        "type": "function",
-        "z": "tab0",
-        "name": "Kiểm tra kết nối ESP32",
-        "x": 910,
-        "y": 180,
-        "wires": [
-            [
-                "by_kind"
-            ]
-        ],
-        "func": "const now = Date.now();\nconst payload = msg.payload || {};\nconst state = flow.get('classroom') || {\n  online: false,\n  securitySynced: false,\n  events: [],\n  sequence: 0,\n  messages: {},\n  pending: {}\n};\n\nconst save = () => flow.set('classroom', state);\nconst report = (area, message) => { state.messages[area] = message; };\nconst log = (kind, text) => {\n  state.events.unshift({ id: ++state.sequence, time: Date.now(), kind, text });\n  state.events.length = Math.min(state.events.length, 40);\n};\n\nfunction setAvailability(online) {\n  if (online !== state.online) log('connection', online ? 'ESP32 đã kết nối.' : 'Mất kết nối với ESP32.');\n  state.online = online;\n  if (!online) state.securitySynced = false;\n}\n\nfunction expireCommands() {\n  for (const [area, command] of Object.entries(state.pending)) {\n    if (command.deadline > now && state.online) continue;\n    delete state.pending[area];\n    report(area, state.online ? 'Hết thời gian chờ phản hồi từ ESP32.' : 'Mất kết nối trước khi ESP32 xác nhận.');\n  }\n}\n\nif (payload.retained || (state.deviceId && state.deviceId !== payload.deviceId)) return null;\nstate.deviceId = payload.deviceId;\n\nif (payload.kind === 'availability') {\n  if (payload.status === 'offline') {\n    if (!state.bootId || !payload.bootId || state.bootId === payload.bootId) setAvailability(false);\n    expireCommands();\n    save();\n    return msg;\n  }\n  if (state.bootId && state.bootId !== payload.bootId) {\n    setAvailability(false);\n    expireCommands();\n  }\n  state.bootId = payload.bootId;\n  state.firmwareBuildTime = payload.buildTime;\n}\n\nif (payload.kind !== 'security') {\n  state.lastSeen = payload.receivedAt;\n  setAvailability(true);\n}\nexpireCommands();\nsave();\nreturn msg;",
-        "outputs": 1
-    },
-    {
-        "id": "view",
-        "type": "function",
-        "z": "tab0",
-        "name": "Kiểm tra thời gian chờ và cập nhật màn hình",
-        "x": 1970,
-        "y": 320,
-        "wires": [
-            [
-                "rows",
-                "feedback"
-            ]
-        ],
-        "func": "const now = Date.now();\nconst alerts = global.get('nc3Alerts');\nconst state = flow.get('classroom') || {\n  online: false,\n  securitySynced: false,\n  events: [],\n  sequence: 0,\n  messages: {},\n  pending: {}\n};\n\nconst save = () => flow.set('classroom', state);\nconst report = (area, message) => { state.messages[area] = message; };\nconst log = (kind, text) => {\n  state.events.unshift({ id: ++state.sequence, time: Date.now(), kind, text });\n  state.events.length = Math.min(state.events.length, 40);\n};\n\nfunction setAvailability(online) {\n  if (online !== state.online) log('connection', online ? 'ESP32 đã kết nối.' : 'Mất kết nối với ESP32.');\n  state.online = online;\n  if (!online) state.securitySynced = false;\n}\n\nfunction expireCommands() {\n  for (const [area, command] of Object.entries(state.pending)) {\n    if (command.deadline > now && state.online) continue;\n    delete state.pending[area];\n    report(area, state.online ? 'Hết thời gian chờ phản hồi từ ESP32.' : 'Mất kết nối trước khi ESP32 xác nhận.');\n  }\n}\n\nfunction snapshot() {\n  const { address, ...email } = alerts.snapshot();\n  return {\n    topic: 'classroom/state',\n    payload: { ...state, nc3: { ...email, addressSet: Boolean(address) } }\n  };\n}\n\nif (state.lastSeen && now - state.lastSeen > 20000) setAvailability(false);\nexpireCommands();\nsave();\nreturn snapshot();",
-        "outputs": 1
-    },
-    {
-        "id": "to_ntfy",
-        "type": "link out",
-        "z": "tab0",
-        "name": "Cửa đã xác nhận",
-        "x": 1750,
-        "y": 80,
-        "wires": [],
-        "mode": "link",
-        "links": [
-            "ntfy_in"
-        ]
-    },
-    {
-        "id": "ntfy_in",
-        "type": "link in",
-        "z": "tab1",
-        "name": "Cửa đã xác nhận",
-        "x": 100,
-        "y": 490,
-        "wires": [
-            [
-                "notify"
-            ]
-        ],
-        "links": [
-            "to_ntfy"
-        ]
-    },
-    {
-        "id": "notify",
-        "type": "function",
-        "z": "tab1",
-        "name": "NC6 · Gửi ntfy sau ACK",
-        "x": 350,
-        "y": 490,
-        "wires": [
-            [
-                "notification_log",
-                "channel_status"
-            ]
-        ],
-        "func": "const channel = global.get('ntfySettings').load();\nif (!channel) return {payload:'Chưa đặt kênh ntfy'};\ntry {\n  await global.get('ntfyNotify')(channel, msg.payload);\n  return {payload:'Đã gửi ntfy'};\n} catch {\n  return {payload:'Gửi ntfy thất bại'};\n}",
-        "outputs": 1
-    },
-    {
-        "id": "notification_log",
-        "type": "debug",
-        "z": "tab1",
-        "name": "Nhật ký ntfy",
-        "x": 650,
-        "y": 490,
-        "wires": [],
-        "active": true,
-        "tosidebar": true,
-        "complete": "payload",
-        "targetType": "msg"
-    },
-    {
-        "id": "command",
-        "type": "function",
-        "z": "tab0",
-        "name": "Tạo lệnh và gắn commandId",
-        "x": 1020,
-        "y": 520,
-        "wires": [
-            [
-                "view"
-            ],
-            [
-                "classroom_mqtt_out",
-                "mqtt_tx_debug"
-            ]
-        ],
-        "func": "const now = Date.now();\nconst input = msg.payload || {};\nconst state = flow.get('classroom') || { online: false, sequence: 0, messages: {}, pending: {} };\nlet device;\nlet change;\n\nswitch (input.action) {\n  case 'led': {\n    const { on, color, brightness } = input;\n    if (typeof on !== 'boolean' || typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) ||\n        !Number.isInteger(brightness) || brightness < 0 || brightness > 100) return null;\n    device = 'led';\n    change = { on, color: color.toLowerCase(), brightness };\n    break;\n  }\n  case 'window':\n    if (typeof input.open !== 'boolean') return null;\n    device = 'window';\n    change = { open: input.open, angle: input.open ? 50 : 0 };\n    break;\n  case 'arm':\n    if (typeof input.armed !== 'boolean') return null;\n    device = 'security';\n    change = { armed: input.armed };\n    break;\n  case 'clearMotion':\n    device = 'security';\n    change = { clear: true };\n    break;\n  default:\n    return null;\n}\n\nfunction reply(text, command = null) {\n  state.messages[device] = text;\n  flow.set('classroom', state);\n  return [{ topic: 'refresh' }, command];\n}\n\nif (!state.online || now - state.lastSeen > 20000) return reply('ESP32 đang ngoại tuyến.');\nif (state.pending[device]?.deadline > now) return reply('Đang chờ lệnh trước hoàn thành.');\nif (device === 'security' && (!state.securitySynced || now - state.security.receivedAt >= 45000)) {\n  return reply('Đang chờ ESP32 cập nhật trạng thái giám sát.');\n}\n\nconst commandId = now.toString(36) + '-' + (++state.sequence).toString(36);\nstate.pending[device] = { id: commandId, deadline: now + 8000, change };\nreturn reply('Đã gửi lệnh, đang chờ ESP32 xác nhận.', {\n  topic: device === 'security' ? 'classroom/security/cmd' : 'classroom/control/cmd',\n  payload: { commandId, device, ...change },\n  qos: 1,\n  retain: false\n});",
-        "outputs": 2
-    },
-    {
-        "id": "send1",
-        "type": "link out",
-        "z": "tab1",
-        "name": "LED và cửa",
-        "x": 830,
-        "y": 230,
-        "wires": [],
-        "mode": "link",
-        "links": [
-            "input1"
-        ]
-    },
-    {
-        "id": "input1",
-        "type": "link in",
-        "z": "tab0",
-        "name": "LED và cửa",
-        "x": 760,
-        "y": 510,
-        "wires": [
-            [
-                "command"
-            ]
-        ],
-        "links": [
-            "send1"
-        ]
-    },
-    {
-        "id": "send2",
-        "type": "link out",
-        "z": "tab2",
-        "name": "Giám sát",
-        "x": 830,
-        "y": 230,
-        "wires": [],
-        "mode": "link",
-        "links": [
-            "input2"
-        ]
-    },
-    {
-        "id": "input2",
-        "type": "link in",
-        "z": "tab0",
-        "name": "Giám sát",
-        "x": 760,
-        "y": 550,
-        "wires": [
-            [
-                "command"
-            ]
-        ],
-        "links": [
-            "send2"
-        ]
-    },
-    {
-        "id": "row0",
-        "type": "ui-text",
-        "z": "tab0",
-        "name": "ESP32",
-        "x": 2500,
-        "y": 620,
-        "wires": [],
-        "group": "group_overview",
-        "label": "ESP32",
-        "order": 1,
-        "width": "12",
-        "height": "1",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "value": "payload",
-        "valueType": "msg"
-    },
-    {
-        "id": "row1",
-        "type": "ui-text",
-        "z": "tab0",
-        "name": "Nhiệt độ",
-        "x": 2500,
-        "y": 675,
-        "wires": [],
-        "group": "group_overview",
-        "label": "Nhiệt độ",
-        "order": 2,
-        "width": "12",
-        "height": "1",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "value": "payload",
-        "valueType": "msg"
-    },
-    {
-        "id": "row2",
-        "type": "ui-text",
-        "z": "tab0",
-        "name": "Độ ẩm",
-        "x": 2500,
-        "y": 730,
-        "wires": [],
-        "group": "group_overview",
-        "label": "Độ ẩm",
-        "order": 3,
-        "width": "12",
-        "height": "1",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "value": "payload",
-        "valueType": "msg"
-    },
-    {
-        "id": "row3",
-        "type": "ui-text",
-        "z": "tab0",
-        "name": "Ánh sáng",
-        "x": 2500,
-        "y": 785,
-        "wires": [],
-        "group": "group_overview",
-        "label": "Ánh sáng",
-        "order": 4,
-        "width": "12",
-        "height": "1",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "value": "payload",
-        "valueType": "msg"
-    },
-    {
-        "id": "row4",
-        "type": "ui-text",
-        "z": "tab0",
-        "name": "Khoảng cách",
-        "x": 2500,
-        "y": 840,
-        "wires": [],
-        "group": "group_overview",
-        "label": "Khoảng cách",
-        "order": 5,
-        "width": "12",
-        "height": "1",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "value": "payload",
-        "valueType": "msg"
-    },
-    {
-        "id": "row5",
-        "type": "ui-text",
-        "z": "tab0",
-        "name": "LED RGB",
-        "x": 2500,
-        "y": 895,
-        "wires": [],
-        "group": "group_overview",
-        "label": "LED RGB",
-        "order": 6,
-        "width": "12",
-        "height": "1",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "value": "payload",
-        "valueType": "msg"
-    },
-    {
-        "id": "row6",
-        "type": "ui-text",
-        "z": "tab0",
-        "name": "Cửa sổ",
-        "x": 2500,
-        "y": 950,
-        "wires": [],
-        "group": "group_overview",
-        "label": "Cửa sổ",
-        "order": 7,
-        "width": "12",
-        "height": "1",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "value": "payload",
-        "valueType": "msg"
-    },
-    {
-        "id": "row7",
-        "type": "ui-text",
-        "z": "tab0",
-        "name": "Giám sát",
-        "x": 2500,
-        "y": 1005,
-        "wires": [],
-        "group": "group_overview",
-        "label": "Giám sát",
-        "order": 8,
-        "width": "12",
-        "height": "1",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "value": "payload",
-        "valueType": "msg"
-    },
-    {
-        "id": "row8",
-        "type": "ui-text",
-        "z": "tab0",
-        "name": "Email",
-        "x": 2500,
-        "y": 1060,
-        "wires": [],
-        "group": "group_overview",
-        "label": "Email",
-        "order": 9,
-        "width": "12",
-        "height": "1",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "value": "payload",
-        "valueType": "msg"
-    },
-    {
-        "id": "row9",
-        "type": "ui-text",
-        "z": "tab0",
-        "name": "Sự kiện gần nhất",
-        "x": 2500,
-        "y": 1115,
-        "wires": [],
-        "group": "group_overview",
-        "label": "Sự kiện gần nhất",
-        "order": 10,
-        "width": "12",
-        "height": "1",
-        "format": "{{msg.payload}}",
-        "layout": "row-spread",
-        "value": "payload",
-        "valueType": "msg"
-    },
-    {
-        "id": "rows",
-        "type": "function",
-        "z": "tab0",
-        "name": "Định dạng số đo",
-        "x": 2190,
-        "y": 800,
-        "wires": [
-            [
-                "row0"
-            ],
-            [
-                "row1"
-            ],
-            [
-                "row2"
-            ],
-            [
-                "row3"
-            ],
-            [
-                "row4"
-            ],
-            [
-                "row5"
-            ],
-            [
-                "row6"
-            ],
-            [
-                "row7"
-            ],
-            [
-                "row8"
-            ],
-            [
-                "row9"
-            ]
-        ],
-        "func": "const s = msg.payload;\nconst {cb1, lightMeasurement: light, distanceMeasurement: distance, security, led} = s;\nfunction time(at) {\n  if (!at) return 'Chờ dữ liệu';\n  return new Date(at).toLocaleTimeString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh'});\n}\nfunction show(value, unit, at) {\n  if (!at) return 'Chờ dữ liệu';\n  const text = value == null ? 'Lỗi cảm biến' : value + ' ' + unit;\n  const old = !s.online || Date.now() - at > 15000;\n  return text + ' · ' + time(at) + (old ? ' · dữ liệu cũ' : '');\n}\nconst pir = security ? [security.armed ? 'Đang bật' : 'Đang tắt',\n  security.motion ? 'Có chuyển động' : 'Yên tĩnh', security.buzzer ? 'Còi bật' : 'Còi tắt'].join(' · ') : 'Chờ PIR';\nreturn [\n  s.online ? 'Trực tuyến' : 'Ngoại tuyến',\n  show(cb1?.temperature, '°C', cb1?.receivedAt),\n  show(cb1?.humidity, '%', cb1?.receivedAt),\n  show(light?.adc, 'ADC · ' + (light?.percent ?? '—') + '%', light?.receivedAt),\n  distance?.error ? distance.error + ' · ' + time(distance.receivedAt) + (distance.lastValidAt ? ' · Lần đo tốt ' + time(distance.lastValidAt) : '') : show(distance?.value, 'cm', distance?.receivedAt),\n  led?.on ? led.color + ' · ' + led.brightness + '%' : led ? 'Tắt' : 'Chờ LED',\n  s.window ? (s.window.open ? 'Lệnh mở' : 'Lệnh đóng') : 'Chờ cửa',\n  pir, s.nc3.status || 'Ngưỡng ' + s.nc3.threshold + ' °C',\n  s.events[0]?.text || '—'\n].map(payload => ({payload}));",
-        "outputs": 10
-    },
-    {
-        "id": "open",
-        "type": "ui-button",
-        "z": "tab1",
-        "name": "Mở cửa",
-        "x": 230,
-        "y": 170,
-        "wires": [
-            [
-                "send1"
-            ]
-        ],
-        "group": "group_control",
-        "label": "Mở cửa",
-        "order": 2,
-        "width": "4",
-        "height": "1",
-        "payload": "{\"action\":\"window\",\"open\":true}",
-        "payloadType": "json",
-        "topic": "classroom/action",
-        "topicType": "str",
-        "enableClick": true,
-        "emulateClick": false,
-        "icon": "",
-        "iconPosition": "left",
-        "tooltip": "",
-        "color": "",
-        "bgcolor": "",
-        "className": "",
-        "buttonColor": "",
-        "textColor": "",
-        "iconColor": "",
-        "enablePointerdown": false,
-        "enablePointerup": false
-    },
-    {
-        "id": "close",
-        "type": "ui-button",
-        "z": "tab1",
-        "name": "Đóng cửa",
-        "x": 230,
-        "y": 230,
-        "wires": [
-            [
-                "send1"
-            ]
-        ],
-        "group": "group_control",
-        "label": "Đóng cửa",
-        "order": 3,
-        "width": "4",
-        "height": "1",
-        "payload": "{\"action\":\"window\",\"open\":false}",
-        "payloadType": "json",
-        "topic": "classroom/action",
-        "topicType": "str",
-        "enableClick": true,
-        "emulateClick": false,
-        "icon": "",
-        "iconPosition": "left",
-        "tooltip": "",
-        "color": "",
-        "bgcolor": "",
-        "className": "",
-        "buttonColor": "",
-        "textColor": "",
-        "iconColor": "",
-        "enablePointerdown": false,
-        "enablePointerup": false
-    },
-    {
-        "id": "arm",
-        "type": "ui-button",
-        "z": "tab2",
-        "name": "Bật giám sát",
-        "x": 230,
-        "y": 120,
-        "wires": [
-            [
-                "send2"
-            ]
-        ],
-        "group": "group_control",
-        "label": "Bật giám sát",
-        "order": 5,
-        "width": "4",
-        "height": "1",
-        "payload": "{\"action\":\"arm\",\"armed\":true}",
-        "payloadType": "json",
-        "topic": "classroom/action",
-        "topicType": "str",
-        "enableClick": true,
-        "emulateClick": false,
-        "icon": "",
-        "iconPosition": "left",
-        "tooltip": "",
-        "color": "",
-        "bgcolor": "",
-        "className": "",
-        "buttonColor": "",
-        "textColor": "",
-        "iconColor": "",
-        "enablePointerdown": false,
-        "enablePointerup": false
-    },
-    {
-        "id": "disarm",
-        "type": "ui-button",
-        "z": "tab2",
-        "name": "Tắt giám sát",
-        "x": 230,
-        "y": 200,
-        "wires": [
-            [
-                "send2"
-            ]
-        ],
-        "group": "group_control",
-        "label": "Tắt giám sát",
-        "order": 6,
-        "width": "4",
-        "height": "1",
-        "payload": "{\"action\":\"arm\",\"armed\":false}",
-        "payloadType": "json",
-        "topic": "classroom/action",
-        "topicType": "str",
-        "enableClick": true,
-        "emulateClick": false,
-        "icon": "",
-        "iconPosition": "left",
-        "tooltip": "",
-        "color": "",
-        "bgcolor": "",
-        "className": "",
-        "buttonColor": "",
-        "textColor": "",
-        "iconColor": "",
-        "enablePointerdown": false,
-        "enablePointerup": false
-    },
-    {
-        "id": "silence",
-        "type": "ui-button",
-        "z": "tab2",
-        "name": "Tắt còi",
-        "x": 230,
-        "y": 280,
-        "wires": [
-            [
-                "send2"
-            ]
-        ],
-        "group": "group_control",
-        "label": "Tắt còi",
-        "order": 7,
-        "width": "4",
-        "height": "1",
-        "payload": "{\"action\":\"clearMotion\"}",
-        "payloadType": "json",
-        "topic": "classroom/action",
-        "topicType": "str",
-        "enableClick": true,
-        "emulateClick": false,
-        "icon": "",
-        "iconPosition": "left",
-        "tooltip": "",
-        "color": "",
-        "bgcolor": "",
-        "className": "",
-        "buttonColor": "",
-        "textColor": "",
-        "iconColor": "",
-        "enablePointerdown": false,
-        "enablePointerup": false
-    },
-    {
-        "id": "rgb",
-        "type": "ui-template",
-        "z": "tab1",
-        "name": "CB2 · LED RGB",
-        "x": 260,
-        "y": 90,
-        "wires": [
-            [
-                "send1"
-            ]
-        ],
-        "group": "group_control",
-        "label": "CB2 · LED RGB",
-        "order": 1,
-        "width": "12",
-        "height": "0",
-        "format": "<template>\n  <v-switch label=\"Bật LED\" v-model=\"on\"></v-switch>\n  <input type=\"color\" v-model=\"color\">\n  <v-slider label=\"Độ sáng\" v-model=\"brightness\" min=\"0\" max=\"100\" step=\"1\" thumb-label></v-slider>\n  <v-btn @click=\"send({payload:{action:'led', on, color, brightness}})\">Áp dụng LED</v-btn>\n</template>\n<script>\nexport default {data() {return {on:false, color:'#ff0000', brightness:60}}}\n</script>",
-        "storeOutMessages": false,
-        "fwdInMessages": false,
-        "resendOnRefresh": false,
-        "templateScope": "local"
-    },
-    {
-        "id": "channel",
-        "type": "ui-template",
-        "z": "tab1",
-        "name": "NC6 · Cấu hình ntfy",
-        "x": 260,
-        "y": 330,
-        "wires": [
-            [
-                "save_channel"
-            ]
-        ],
-        "group": "group_control",
-        "label": "NC6 · Cấu hình ntfy",
-        "order": 8,
-        "width": "12",
-        "height": "0",
-        "format": "<template>\n  <v-text-field label=\"Kênh ntfy\" v-model=\"channel\"></v-text-field>\n  <v-btn @click=\"send({payload:{action:'ntfy',channel}})\">Lưu kênh</v-btn>\n</template>\n<script>\nexport default {data(){return {channel:''}}}\n</script>",
-        "storeOutMessages": false,
-        "fwdInMessages": false,
-        "resendOnRefresh": false,
-        "templateScope": "local"
-    },
-    {
-        "id": "mail",
-        "type": "ui-template",
-        "z": "tab4",
-        "name": "NC3 · Cấu hình email",
-        "x": 260,
-        "y": 230,
-        "wires": [
-            [
-                "email_settings"
-            ]
-        ],
-        "group": "group_history",
-        "label": "NC3 · Cấu hình email",
-        "order": 2,
-        "width": "12",
-        "height": "0",
-        "format": "<template>\n  <v-text-field label=\"Email nhận cảnh báo\" v-model=\"address\"></v-text-field>\n  <v-text-field type=\"number\" label=\"Ngưỡng °C\" v-model.number=\"threshold\"></v-text-field>\n  <v-btn @click=\"send({payload:{action:'email',address,threshold:Number(threshold)}})\">Lưu email</v-btn>\n  <v-btn @click=\"send({payload:{action:'testEmail'}})\">Gửi thử</v-btn>\n</template>\n<script>\nexport default {data(){return {address:'',threshold:30}}}\n</script>",
-        "storeOutMessages": false,
-        "fwdInMessages": false,
-        "resendOnRefresh": false,
-        "templateScope": "local"
-    },
-    {
-        "id": "chart",
-        "type": "ui-template",
-        "z": "tab3",
-        "name": "NC2 · Biểu đồ theo ngày",
-        "x": 260,
-        "y": 110,
-        "wires": [],
-        "group": "group_history",
-        "label": "NC2 · Biểu đồ theo ngày",
-        "order": 1,
-        "width": "12",
-        "height": "0",
-        "format": "<template>\n  <select v-model=\"metric\" class=\"pa-2\">\n<option value=\"temperature\">Nhiệt độ °C</option><option value=\"humidity\">Độ ẩm %</option>\n<option value=\"lightPercent\">Ánh sáng %</option><option value=\"lightAdc\">ADC</option>\n<option value=\"distanceCm\">Khoảng cách cm</option></select> <label>Từ <input type=\"date\" v-model=\"from\"></label> <label>đến <input type=\"date\" v-model=\"to\"></label>\n  <v-btn @click=\"load\" :disabled=\"busy\">Tra cứu</v-btn>\n  <p>{{status}}</p>\n  <svg v-if=\"line\" viewBox=\"0 0 600 165\">\n    <polyline :points=\"line\" stroke=\"teal\" stroke-width=\"3\" fill=\"none\"/>\n  </svg>\n</template>\n<script>\nexport default {\n  data(){\n    const today = new Date(Date.now()+7*3600000).toISOString().slice(0,10);\n    return {metric:'temperature', from:today, to:today, line:'', status:'', busy:false}\n  },\n  methods:{\n    async load(){\n      this.busy = true\n      this.line = ''\n      try {\n        const query = new URLSearchParams({metric:this.metric, from:this.from, to:this.to})\n        const response = await fetch('/api/nc2/history?' + query)\n        if (response.status === 401) return location.replace('/dang-nhap')\n        const data = await response.json()\n        if (!data.count) {\n          this.status = data.error || 'Không có số đo'\n          return\n        }\n        const {points,min,max} = data\n        const start = points[0].at\n        const end = points.at(-1).at\n        const clock = at => new Date(at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})\n        this.status = data.count + ' mẫu · ' + clock(start) + ' – ' + clock(end) + ' · Min ' + min + ' · Max ' + max\n        this.line = points.map(p => {\n          const x = 5 + 590 * (p.at-start)/(end-start || 1)\n          const y = 155 - 145 * (p.value-min)/(max-min || 1)\n          return x + ',' + y\n        }).join(' ')\n        if (points.length === 1) this.line += ' 15,155'\n      } catch { this.status = 'Không tải được lịch sử' }\n      finally { this.busy = false }\n    }\n  }\n}\n</script>",
-        "storeOutMessages": false,
-        "fwdInMessages": false,
-        "resendOnRefresh": false,
-        "templateScope": "local"
-    },
-    {
-        "id": "chat",
-        "type": "ui-template",
-        "z": "tab5",
-        "name": "NC9 · Hỏi Gemini",
-        "x": 260,
-        "y": 130,
-        "wires": [],
-        "group": "group_chat",
-        "label": "NC9 · Hỏi Gemini",
-        "order": 1,
-        "width": "12",
-        "height": "0",
-        "format": "<template>\n  <v-switch v-model=\"history\" label=\"Hỏi dữ liệu lịch sử\"></v-switch>\n  <div v-if=\"history\"><select v-model=\"metric\" class=\"pa-2\">\n<option value=\"temperature\">Nhiệt độ °C</option><option value=\"humidity\">Độ ẩm %</option>\n<option value=\"lightPercent\">Ánh sáng %</option><option value=\"lightAdc\">ADC</option>\n<option value=\"distanceCm\">Khoảng cách cm</option></select> <label>Từ <input type=\"date\" v-model=\"from\"></label> <label>đến <input type=\"date\" v-model=\"to\"></label></div>\n  <v-text-field label=\"Câu hỏi\" v-model=\"question\" @keyup.enter=\"ask\"></v-text-field>\n  <v-btn :loading=\"busy\" @click=\"ask\">Gửi</v-btn>\n  <p>{{answer}}</p><p>{{evidence}}</p>\n</template>\n<script>\nexport default {\n  data(){\n    const today = new Date(Date.now()+7*3600000).toISOString().slice(0,10)\n    return {history:false,metric:'temperature',from:today,to:today,question:'',answer:'',evidence:'',busy:false}\n  },\n  methods:{\n    async ask(){\n      if(this.busy || !this.question.trim()) return\n      this.busy = true\n      this.evidence = ''\n      try {\n        const session = await (await fetch('/api/auth/session')).json()\n        if(!session.user) return location.replace('/dang-nhap')\n        const body = {question:this.question}\n        if(this.history) body.range = {metric:this.metric,from:this.from,to:this.to}\n        const res = await fetch('/api/classroom/chat',{\n          method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrfToken},\n          body:JSON.stringify(body)\n        })\n        const result = await res.json()\n        this.answer = result.answer || result.error\n        this.evidence = result.notice || result.evidence?.join(' ')\n      } catch { this.answer = 'Không kết nối được máy chủ' }\n      finally { this.busy = false }\n    }\n  }\n}\n</script>",
-        "storeOutMessages": false,
-        "fwdInMessages": false,
-        "resendOnRefresh": false,
-        "templateScope": "local"
-    },
-    {
         "id": "logout",
         "type": "ui-template",
         "z": "tab6",
-        "name": "NC5 · Đăng xuất",
-        "x": 260,
-        "y": 120,
-        "wires": [],
         "group": "group_overview",
-        "label": "NC5 · Đăng xuất",
+        "name": "NC5 · Đăng xuất",
         "order": 12,
         "width": "12",
         "height": "0",
         "format": "<template><v-btn @click=\"logout\">Đăng xuất</v-btn></template>\n<script>\nexport default {\n  methods:{\n    async logout(){\n      const session = await (await fetch('/api/auth/session')).json()\n      await fetch('/api/auth/logout',{method:'POST',headers:{'X-CSRF-Token':session.csrfToken}})\n      location.replace('/dang-nhap')\n    }\n  }\n}\n</script>",
         "storeOutMessages": false,
-        "fwdInMessages": false,
         "resendOnRefresh": false,
-        "templateScope": "local"
-    },
-    {
-        "id": "feedback",
-        "type": "function",
-        "z": "tab0",
-        "name": "Phản hồi lệnh",
-        "x": 1870,
-        "y": 1210,
+        "templateScope": "local",
+        "x": 260,
+        "y": 120,
         "wires": [
-            [
-                "status"
-            ]
-        ],
-        "func": "const {messages, events} = msg.payload;\nconst labels = {window:'Cửa', led:'Đèn', security:'Giám sát'};\nconst lines = Object.entries(messages).map(([key, text]) => labels[key] + ': ' + text);\nreturn {payload: lines.join(' · ') || events[0]?.text || 'Chờ dữ liệu'};",
-        "outputs": 1
-    },
-    {
-        "id": "status",
-        "type": "ui-text",
-        "z": "tab0",
-        "name": "Phản hồi",
-        "x": 2500,
-        "y": 1210,
-        "wires": [],
-        "group": "group_control",
-        "label": "Phản hồi",
-        "order": 4,
-        "width": "12",
-        "height": "1",
-        "layout": "col-center",
-        "value": "payload",
-        "valueType": "msg",
-        "format": "{{msg.payload}}"
-    },
-    {
-        "id": "email_settings",
-        "type": "function",
-        "z": "tab4",
-        "name": "NC3 · Lưu hoặc gửi thử",
-        "x": 620,
-        "y": 230,
-        "outputs": 0,
-        "wires": [],
-        "func": "const email = global.get('nc3Alerts');\nif (msg.payload.action === 'email') email.configure(msg.payload);\nif (msg.payload.action === 'testEmail') await email.test();\nnode.status({text:email.snapshot().status});"
-    },
-    {
-        "id": "save_channel",
-        "type": "function",
-        "z": "tab1",
-        "name": "NC6 · Lưu kênh",
-        "x": 570,
-        "y": 350,
-        "outputs": 1,
-        "wires": [
-            [
-                "channel_status"
-            ]
-        ],
-        "func": "const channel = String(msg.payload.channel || '').trim();\nif (!/^[a-z0-9_-]{3,64}$/i.test(channel)) return {payload:'Tên kênh cần 3–64 ký tự chữ, số, - hoặc _'};\ntry {\n  global.get('ntfySettings').save(channel);\n  return {payload:'Đã lưu kênh ntfy'};\n} catch {\n  return {payload:'Không lưu được kênh ntfy'};\n}"
-    },
-    {
-        "id": "channel_status",
-        "type": "ui-text",
-        "z": "tab1",
-        "name": "Trạng thái ntfy",
-        "x": 830,
-        "y": 400,
-        "wires": [],
-        "group": "group_control",
-        "label": "ntfy",
-        "order": 9,
-        "width": "12",
-        "height": "1",
-        "layout": "col-center",
-        "value": "payload",
-        "valueType": "msg",
-        "format": "{{msg.payload}}"
-    },
-    {
-        "id": "by_kind",
-        "type": "switch",
-        "name": "Loại dữ liệu",
-        "property": "payload.kind",
-        "propertyType": "msg",
-        "checkall": "false",
-        "repair": false,
-        "z": "tab0",
-        "x": 1180,
-        "y": 180,
-        "outputs": 4,
-        "rules": [
-            {
-                "t": "eq",
-                "v": "control",
-                "vt": "str"
-            },
-            {
-                "t": "eq",
-                "v": "security",
-                "vt": "str"
-            },
-            {
-                "t": "eq",
-                "v": "availability",
-                "vt": "str"
-            },
-            {
-                "t": "else"
-            }
-        ],
-        "wires": [
-            [
-                "ack"
-            ],
-            [
-                "pir"
-            ],
-            [
-                "view"
-            ],
-            [
-                "measure"
-            ]
+            []
         ]
-    },
-    {
-        "id": "pir",
-        "type": "function",
-        "z": "tab0",
-        "x": 1510,
-        "y": 160,
-        "name": "NC8 · Cập nhật PIR và còi",
-        "func": "const state = flow.get('classroom');\nconst payload = msg.payload;\nconst now = Date.now();\nconst log = (kind, text) => {\n  state.events.unshift({ id: ++state.sequence, time: Date.now(), kind, text });\n  state.events.length = Math.min(state.events.length, 40);\n};\n\nfunction acceptSecurity() {\n  const { armed, motion, buzzer, ready, receivedAt, bootId, seq, motionCount, missedMotionCount } = payload;\n  const pending = state.pending.security;\n  if (payload.commandId && (pending?.id !== payload.commandId || pending.deadline <= now || !state.online)) return;\n  if (state.bootId && bootId && state.bootId !== bootId) return;\n  if (!state.securitySynced && state.security && !payload.snapshot) return;\n\n  const previous = state.security;\n  const cursor = flow.get('classroomSecurityCursor');\n  const sameBoot = cursor?.bootId === bootId;\n  if (bootId) {\n    if (sameBoot && (seq <= cursor.seq || motionCount < cursor.motionCount ||\n        missedMotionCount < cursor.missedMotionCount)) return;\n    if (cursor && !sameBoot && !payload.snapshot) return;\n\n    const recovered = missedMotionCount - (sameBoot ? cursor.missedMotionCount : 0);\n    const detected = sameBoot ? motionCount - cursor.motionCount - recovered : 0;\n    if (recovered > 0) log('pir', 'PIR ghi nhận ' + recovered + ' lần chuyển động khi mất kết nối MQTT.');\n    if (detected > 0) log('pir', detected === 1 ? 'PIR phát hiện chuyển động.' :\n      'PIR phát hiện ' + detected + ' lần chuyển động.');\n    flow.set('classroomSecurityCursor', { bootId, seq, motionCount, missedMotionCount });\n  } else if (!payload.snapshot && armed && motion && !previous?.motion) {\n    log('pir', 'PIR phát hiện chuyển động.');\n  }\n\n  if (state.securitySynced && !payload.snapshot) {\n    if (armed !== (previous?.armed ?? false)) {\n      log('pir', armed ? 'Đã bật giám sát ngoài giờ.' : 'Đã tắt giám sát ngoài giờ.');\n    }\n    if (buzzer !== (previous?.buzzer ?? false)) log('pir', buzzer ? 'Còi cảnh báo đã bật.' : 'Còi cảnh báo đã tắt.');\n  }\n\n  state.lastSeen = receivedAt;\n  state.online = true;\n  state.security = { armed, motion, buzzer, ready, receivedAt };\n  state.securitySynced = true;\n  if (pending && payload.commandId) {\n    delete state.pending.security;\n    const matches = pending.change.clear ? !buzzer : armed === pending.change.armed;\n    state.messages.security = payload.applied && matches ? 'ESP32 đã xác nhận lệnh.' : 'Lệnh giám sát thất bại.';\n  }\n}\n\nacceptSecurity();\nflow.set('classroom', state);\nreturn msg;",
-        "outputs": 1,
-        "wires": [
-            [
-                "view"
-            ]
-        ]
-    },
-    {
-        "id": "measure",
-        "type": "function",
-        "z": "tab0",
-        "x": 1510,
-        "y": 290,
-        "name": "CB1, CB3, NC7 · Cập nhật số đo",
-        "func": "const state = flow.get('classroom');\nconst payload = msg.payload;\nconst distanceErrors = {\n  HIGH_BEFORE_TRIGGER: 'ECHO đã ở mức cao trước khi kích đo',\n  NO_RISE: 'Không nhận được xung ECHO',\n  NO_FALL: 'Xung ECHO không kết thúc',\n  ECHO_TIMEOUT: 'Không đo được xung ECHO trong 26 ms',\n  OUT_OF_RANGE: 'Ngoài dải 2–400 cm',\n  INVALID_READING: 'Số đo khoảng cách không hợp lệ'\n};\nconst {receivedAt} = payload;\nif (payload.kind === 'environment') state.cb1 = payload;\nif (payload.kind === 'sensing') {\n  if (payload.lightAdc !== undefined || payload.lightPercent !== undefined) {\n    state.lightMeasurement = { adc: payload.lightAdc, percent: payload.lightPercent,\n      calibrated: payload.lightCalibrated, receivedAt };\n  }\n  if (payload.distanceCm !== undefined) {\n    const previous = state.distanceMeasurement;\n    const validAt = Number.isFinite(previous?.value) ? previous.receivedAt : previous?.lastValidAt;\n    state.distanceMeasurement = {\n      value: payload.distanceCm, receivedAt, lastValidAt: payload.distanceCm === null ? validAt : receivedAt,\n      status: payload.distanceStatus, error: distanceErrors[payload.distanceStatus],\n      echoUs: payload.distanceEchoUs, attempts: payload.distanceAttempts\n    };\n  }\n}\nflow.set('classroom', state);\nreturn msg;",
-        "outputs": 1,
-        "wires": [
-            [
-                "view"
-            ]
-        ]
-    },
-    {
-        "id": "ack",
-        "type": "function",
-        "z": "tab0",
-        "x": 1510,
-        "y": 80,
-        "name": "CB2, NC4 · Đối chiếu ACK",
-        "func": "const state = flow.get('classroom');\nconst payload = msg.payload;\nconst log = (kind, text) => {\n  state.events.unshift({ id: ++state.sequence, time: Date.now(), kind, text });\n  state.events.length = Math.min(state.events.length, 40);\n};\n\n\nconst {device, commandId, snapshot, applied, receivedAt, on, color, brightness, open, angle} = payload;\nconst pending = state.pending[device];\n\nif (!snapshot) {\n  if (!pending || pending.id !== commandId) return null;\n  delete state.pending[device];\n  const expected = pending.change;\n  const matches = device === 'led'\n    ? on === expected.on && (!on || (color === expected.color && brightness === expected.brightness))\n    : open === expected.open && (angle === undefined || angle === expected.angle);\n  if (!applied || !matches || pending.deadline <= Date.now()) {\n    state.messages[device] = 'Lệnh lỗi, sai trạng thái hoặc quá hạn.';\n    flow.set('classroom', state);\n    return [msg, null];\n  }\n  state.messages[device] = 'ESP32 đã xác nhận lệnh.';\n}\nif (!applied) return null;\nif (device === 'led') {\n  state.led = {on, color, brightness, receivedAt};\n  if (!snapshot) log('control', on ? 'Đã bật đèn RGB.' : 'Đã tắt đèn RGB.');\n} else {\n  state.window = {open, angle, receivedAt};\n  if (!snapshot) log('control', open ? 'Lệnh mở cửa.' : 'Lệnh đóng cửa.');\n}\nflow.set('classroom', state);\nconst notify = device === 'window' && !snapshot;\nreturn [msg, notify ? {payload:open} : null];",
-        "outputs": 2,
-        "wires": [
-            [
-                "view"
-            ],
-            [
-                "to_ntfy"
-            ]
-        ]
-    },
-    {
-        "id": "mqtt_rx_debug",
-        "type": "debug",
-        "z": "tab0",
-        "name": "Xem bản tin ESP32",
-        "active": false,
-        "tosidebar": true,
-        "console": false,
-        "tostatus": false,
-        "complete": "payload",
-        "targetType": "msg",
-        "x": 540,
-        "y": 365,
-        "wires": []
-    },
-    {
-        "id": "mqtt_tx_debug",
-        "type": "debug",
-        "z": "tab0",
-        "name": "Xem lệnh gửi ESP32",
-        "active": false,
-        "tosidebar": true,
-        "console": false,
-        "tostatus": false,
-        "complete": "payload",
-        "targetType": "msg",
-        "x": 1400,
-        "y": 610,
-        "wires": []
     }
 ]
